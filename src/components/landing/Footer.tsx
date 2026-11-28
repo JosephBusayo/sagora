@@ -31,6 +31,7 @@ export function Footer({ onProviders }: { onProviders: () => void }) {
         // Contact us comes back once the support details exist.
         { label: 'About Sagora', href: '#about' },
         { label: 'Privacy policy', href: '/privacy-policy' },
+        { label: 'Terms and conditions', href: '/terms' },
       ],
     },
   ]

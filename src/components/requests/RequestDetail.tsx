@@ -354,6 +354,12 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
                 Pay by mobile money, card or bank on Monime&apos;s secure page.
                 {monimeTestMode() ? " Test mode: no real money moves." : ""}
               </p>
+              {/* Said where the money is actually about to move, and linked rather than merely
+                  named, so a farmer can read what they are agreeing to before they agree to it. */}
+              <p className="field__helper">
+                Paying means you agree to Sagora&rsquo;s{" "}
+                <a href="/terms" target="_blank" rel="noopener">terms and conditions</a>.
+              </p>
             </form>
           ) : (
             <p className="field__helper">You can pay once the provider has scheduled the work.</p>

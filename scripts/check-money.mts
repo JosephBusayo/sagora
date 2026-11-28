@@ -213,8 +213,17 @@ console.log("\nPayout");
   await ok("a reported job is not a confirmed one", !reported.ok);
 
   await jobs.confirmDelivery(paid.farmer, paid.req.id);
+  // Confirmed a moment ago: the holding period has not run out, so the money cannot leave yet.
+  const tooSoon = await settlement.preparePayout(staffA, paid.req.id);
+  await ok("a job confirmed just now is still inside the holding period", !tooSoon.ok);
+  await ok("and the refusal says when it can be paid",
+    !tooSoon.ok && tooSoon.reason.includes(`less than ${settlement.HOLD_HOURS} hours ago`));
+
+  // Back-dated past the window, which is the only part of this a test can hurry along.
+  const confirmedLongAgo = new Date(Date.now() - (settlement.HOLD_HOURS + 1) * 3600_000).toISOString();
+  await db.run("UPDATE job SET confirmed_at=? WHERE request_id=?", confirmedLongAgo, paid.req.id);
   const prep = await settlement.preparePayout(staffA, paid.req.id);
-  await ok("a confirmed job can be paid out", prep.ok);
+  await ok("a confirmed job past the holding period can be paid out", prep.ok);
   const id = (prep as { value: string }).value;
 
   const second = await settlement.preparePayout(staffA, paid.req.id);
@@ -557,6 +566,9 @@ console.log("\nRevenue per machine, net of fees and attributable refunds");
   await jobs.startWork(p.biz, p.owner, job.id);
   await jobs.reportWork(p.biz, p.owner, job.id, 4, "Done");
   await jobs.confirmDelivery(farmer, req.id);
+  // Past the holding period, so this case can get on with the arithmetic it is actually about.
+  await db.run("UPDATE job SET confirmed_at=? WHERE request_id=?",
+    new Date(Date.now() - (settlement.HOLD_HOURS + 1) * 3600_000).toISOString(), req.id);
 
   await ok("a refund cannot be put against a machine that was not on the job",
     !(await settlement.prepareRefund(staffA, req.id, 1000, "Nonsense", "no-such-machine")).ok);
@@ -621,6 +633,71 @@ console.log("\nRevenue per machine, net of fees and attributable refunds");
     report.machines.every((m) => !m.assumed));
   await ok("and the whole thing still reconciles", revenue.reconciles(report));
   await ok("the ledger balances after all of it", await ledger.ledgerIsBalanced());
+}
+
+/* ------------------------------------------- the wallet, and work nobody answered about */
+
+/** A job with the whole price paid against it, ready to be finished. */
+async function fullyPaid(label: string, ref: string) {
+  const f = await paidJobFixture(label);
+  const owed = (await quotes.agreementFor(f.req.id))!.farmerTotalMinor;
+  const res = await payments.recordPayment(staffA, {
+    requestId: f.req.id, amountMinor: owed, method: "mobile_money", externalRef: ref, note: "",
+  });
+  if (!res.ok) throw new Error(`${label} payment failed: ${res.reason}`);
+  return f;
+}
+
+console.log("\nA wallet tells locked money from money that can be taken out");
+{
+  const w = await fullyPaid("wallet", "MM-WALLET-1");
+  const before = await settlement.walletFor(w.biz);
+  await ok("money against an unfinished job is not withdrawable", before.withdrawableMinor === 0);
+  await ok("it is held, and shown as held", before.heldMinor > 0);
+  await ok("nothing is clearing yet", before.maturingMinor === 0);
+  await ok("and what the farmer paid is counted as received", before.receivedMinor > 0);
+
+  await jobs.startWork(w.biz, w.owner, w.jobId);
+  await jobs.reportWork(w.biz, w.owner, w.jobId, 2, "Done");
+  await jobs.confirmDelivery(w.farmer, w.req.id);
+  const clearing = await settlement.walletFor(w.biz);
+  await ok("once confirmed it is clearing, not held", clearing.maturingMinor > 0 && clearing.heldMinor === 0);
+  await ok("and the wallet says when it comes free", Boolean(clearing.nextReleaseAt));
+  await ok("still nothing to withdraw", clearing.withdrawableMinor === 0);
+  // The only door the money leaves by is a release, and that is what refuses.
+  await ok("asking again inside the window still refuses", !(await settlement.preparePayout(staffA, w.req.id)).ok);
+}
+
+console.log("\nOne job's money never unlocks another's");
+{
+  const done = await fullyPaid("two done", "MM-TWO-1");
+  const open = await fullyPaid("two open", "MM-TWO-2");
+  await jobs.startWork(done.biz, done.owner, done.jobId);
+  await jobs.reportWork(done.biz, done.owner, done.jobId, 2, "Done");
+  await jobs.confirmDelivery(done.farmer, done.req.id);
+  await db.run("UPDATE job SET confirmed_at=? WHERE request_id=?",
+    new Date(Date.now() - (settlement.HOLD_HOURS + 1) * 3600_000).toISOString(), done.req.id);
+
+  await ok("the finished job can be paid", (await settlement.preparePayout(staffA, done.req.id)).ok);
+  await ok("the unfinished one still cannot", !(await settlement.preparePayout(staffA, open.req.id)).ok);
+}
+
+console.log("\nWork the farmer never answered about goes to staff, never to a timer");
+{
+  const quiet = await fullyPaid("silent", "MM-SILENT-1");
+  await jobs.startWork(quiet.biz, quiet.owner, quiet.jobId);
+  await jobs.reportWork(quiet.biz, quiet.owner, quiet.jobId, 2, "Done");
+  await ok("a job reported today is not chased yet",
+    !(await settlement.unansweredCompletions()).some((u) => u.requestId === quiet.req.id));
+
+  await db.run("UPDATE job SET reported_at=? WHERE request_id=?",
+    new Date(Date.now() - (settlement.CHASE_AFTER_DAYS + 1) * 86400_000).toISOString(), quiet.req.id);
+  const row = (await settlement.unansweredCompletions()).find((u) => u.requestId === quiet.req.id);
+  await ok("after a week it is on the staff list", Boolean(row));
+  await ok("with the farmer's number, so somebody can ring", Boolean(row?.farmerPhone));
+  await ok("and what is held against it", (row?.heldMinor ?? 0) > 0);
+  // The whole point of the policy Joseph chose: waiting does not pay anybody.
+  await ok("and it still cannot be paid out", !(await settlement.preparePayout(staffA, quiet.req.id)).ok);
 }
 
 console.log(`\n${checks - fail.length}/${checks} checks passed.`);

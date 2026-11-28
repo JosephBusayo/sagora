@@ -11,12 +11,12 @@ import { formatAmount } from "@/lib/money";
 import { serviceLabel } from "@/lib/requests";
 import { JOB_STATUS_LABEL, type JobStatus } from "@/lib/jobs";
 import {
-  RELEASE_STATUS_LABEL, destinationFor, earningsFor, paidJobCount, getPayoutRequest, latestPayoutRequest, openPayoutRequest, walletBalance,
+  RELEASE_STATUS_LABEL, HOLD_HOURS, destinationFor, earningsFor, paidJobCount, getPayoutRequest, latestPayoutRequest, openPayoutRequest, walletBalance, walletFor,
   type Destination,
 } from "@/lib/settlement";
 import { requestPayoutAction } from "./actions";
 import { DestinationForm } from "@/components/payments/DestinationForm";
-import { ZONE, onDay } from "@/lib/zone";
+import { ZONE, atTime, onDay } from "@/lib/zone";
 
 export const metadata: Metadata = { title: "Payments" };
 export const dynamic = "force-dynamic";
@@ -44,6 +44,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ w
   }
   const sp = await searchParams;
   const wallet = await walletBalance(business.id);
+  const purse = await walletFor(business.id);
   const open = await openPayoutRequest(business.id);
   const submitted = sp.submitted ? await getPayoutRequest(business.id, sp.submitted) : null;
   const latest = sp.payout ? await latestPayoutRequest(business.id) : null;
@@ -63,8 +64,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ w
         <h2 className="wallet__label">Your wallet</h2>
         <div className="wallet__body">
           <div>
-            <p className="wallet__sub">Total balance</p>
-            <p className="wallet__amount">{formatAmount(wallet)}</p>
+            <p className="wallet__sub">Ready to withdraw</p>
+            <p className="wallet__amount">{formatAmount(purse.withdrawableMinor)}</p>
             {open ? <p className="field__helper">Payout request {open.reference} is in progress.</p> : null}
           </div>
           <div className="wallet__actions">
@@ -74,6 +75,30 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ w
               : <button type="button" className="button" disabled><Icon name="arrowOut" size={20} />Withdraw funds</button>}
           </div>
         </div>
+        {/* One balance could not tell a provider why they cannot take their money out: work the
+            farmer has not confirmed looked exactly like money waiting for them (Joseph, 25 Nov
+            2026). Three figures, each counted from the thing that governs it. */}
+        <dl className="wallet__split">
+          <div>
+            <dt>Waiting on the farmer</dt>
+            <dd>{formatAmount(purse.heldMinor)}</dd>
+            <p className="field__helper">Paid for work that is not finished and confirmed yet.</p>
+          </div>
+          <div>
+            <dt>Clearing</dt>
+            <dd>{formatAmount(purse.maturingMinor)}</dd>
+            <p className="field__helper">
+              {purse.maturingMinor > 0 && purse.nextReleaseAt
+                ? `Confirmed. Available from ${atTime(purse.nextReleaseAt)}, ${HOLD_HOURS} hours after the farmer confirmed.`
+                : `Confirmed work waits ${HOLD_HOURS} hours before it can be withdrawn.`}
+            </p>
+          </div>
+          <div>
+            <dt>Paid out so far</dt>
+            <dd>{formatAmount(purse.withdrawnMinor)}</dd>
+            <p className="field__helper">Across {paidJobs} {paidJobs === 1 ? "job" : "jobs"}.</p>
+          </div>
+        </dl>
       </section>
 
       {sp.withdraw && destination && wallet > 0 && !open ? (

@@ -827,6 +827,18 @@ a.topbar__round:hover, a.topbar__user:hover { background: var(--color-hover); te
 /* The attachment list, grouped into what Sagora sells today and everything else. */
 .asset-attachments__group + .asset-attachments__group { margin-top: 12px; }
 .field__label--soft { font-weight: 500; color: var(--color-text-muted); }
+
+/* The submitted photos, in the review queue. Small enough to scan a queue, and each one opens
+   full size in its own tab for a reviewer who wants to read a serial off the plate. */
+.equipment-review__photos { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.equipment-review__photo { width: 108px; height: 80px; object-fit: cover; border-radius: 10px; border: 1px solid var(--color-border); }
+
+/* The three figures under the wallet's headline: what is waiting on a farmer, what is clearing,
+   and what has already gone out. Stacked on a phone, side by side once there is room. */
+.wallet__split { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin: 18px 0 0; padding-top: 16px; border-top: 1px solid var(--color-border); }
+.wallet__split dt { color: var(--color-text-muted); font: 500 14px/20px var(--font-sans); }
+.wallet__split dd { margin: 2px 0 0; color: var(--color-card-title); font: 600 20px/28px var(--font-sans); }
+.wallet__split .field__helper { margin-top: 2px; }
 .asset__notes { margin: 0; color: var(--color-text-muted); font: 400 13px/1.45 var(--font-sans); }
 .asset__faults { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px;
   border-top: 1px solid var(--color-hairline); padding-top: 12px; }

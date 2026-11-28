@@ -818,6 +818,27 @@ export async function getGalleryPhoto(businessId: string, photoId: string): Prom
   return r ?? null;
 }
 
+/**
+ * A machine's photo for somebody at Sagora, not scoped to a business.
+ *
+ * Staff reviewing a machine have to be able to look at it, and every other route to a photo is
+ * deliberately scoped to the provider who owns it. This is the one exception, and it is guarded
+ * by `requireStaff` at the route rather than by the business id, because there is no business
+ * whose workspace a reviewer is in.
+ */
+export async function photoForStaff(equipmentId: string): Promise<{ mime: string; data: string } | null> {
+  const r = await db.get("SELECT mime, data FROM equipment_photo WHERE equipment_id=?", equipmentId) as
+    { mime: string; data: string } | undefined;
+  return r ?? null;
+}
+
+/** The same, for one of the further photos. */
+export async function galleryPhotoForStaff(photoId: string): Promise<{ mime: string; data: string } | null> {
+  const r = await db.get("SELECT mime, data FROM equipment_photos WHERE id=?", photoId) as
+    { mime: string; data: string } | undefined;
+  return r ?? null;
+}
+
 /* ------------------------------------------------------------------ faults */
 
 export async function reportFault(businessId: string, actorId: string, equipmentId: string, severity: "blocking" | "minor", description: string): Promise<boolean> {
@@ -870,11 +891,16 @@ export type ReviewItem = {
   kind: string;
   kindLabel: string;
   identifier: string;
+  /** The size within its kind: "3-disc plough", "5 tons". Empty where a kind has none. */
+  variant: string;
+  /** The implements the provider says it can be fitted with, in words. */
+  attachments: string[];
   /** The services the provider says this machine is for, in words. */
   services: string[];
   notes: string;
   specs: SpecValues;
-  hasPhoto: boolean;
+  /** Every photo on the machine, so a reviewer sees what was submitted rather than a count. */
+  photos: { id: string; src: string }[];
   submittedAt: string;
   review: Review;
   reviewNote: string;
@@ -882,16 +908,24 @@ export type ReviewItem = {
 
 export async function equipmentAwaitingReview(review: Review = "pending"): Promise<ReviewItem[]> {
   const rows = await db.all(`SELECT e.id, e.business_id, e.name, e.kind, e.identifier, e.services, e.notes, e.specs,
+         e.variant, e.attachments, e.horsepower,
          e.submitted_at, e.created_at, e.review, e.review_note, b.name AS business_name,
-         (SELECT COUNT(*) FROM equipment_photo p WHERE p.equipment_id = e.id) AS photos
+         (SELECT COUNT(*) FROM equipment_photo p WHERE p.equipment_id = e.id) AS cover
        FROM equipment e JOIN provider_business b ON b.id = e.business_id
        WHERE e.review = ? AND e.status = 'active'
        ORDER BY COALESCE(NULLIF(e.submitted_at, ''), e.created_at) ASC`, review) as
     {
       id: string; business_id: string; name: string; kind: string; identifier: string; services: string;
-      notes: string; specs: string | null; submitted_at: string; created_at: string;
-      review: Review; review_note: string; business_name: string; photos: number | string;
+      notes: string; specs: string | null; variant: string | null; attachments: string | null;
+      horsepower: string | null; submitted_at: string; created_at: string;
+      review: Review; review_note: string; business_name: string; cover: number | string;
     }[];
+  // One query for every gallery photo in the queue rather than one per machine.
+  const gallery = rows.length
+    ? await db.all(`SELECT id, equipment_id FROM equipment_photos WHERE equipment_id IN (${rows.map(() => "?").join(",")})
+         ORDER BY created_at ASC`, ...rows.map((r) => r.id)) as { id: string; equipment_id: string }[]
+    : [];
+
   return rows.map((r) => ({
     equipmentId: r.id,
     businessId: r.business_id,
@@ -903,7 +937,14 @@ export async function equipmentAwaitingReview(review: Review = "pending"): Promi
     services: (r.services ? r.services.split(",") : []).filter(Boolean),
     notes: r.notes,
     specs: parseSpecs(r.specs),
-    hasPhoto: Number(r.photos) > 0,
+    variant: r.variant ?? "",
+    attachments: parseList(r.attachments).map(kindLabelOf),
+    // Both photos, by the routes the screens already serve them from. A reviewer deciding
+    // whether a machine is real has to look at it, not read that a photo exists.
+    photos: [
+      ...(Number(r.cover) > 0 ? [{ id: "cover", src: `/staff/equipment/${r.id}/photo` }] : []),
+      ...gallery.filter((g) => g.equipment_id === r.id).map((g) => ({ id: g.id, src: `/staff/equipment/gallery/${g.id}` })),
+    ],
     submittedAt: r.submitted_at || r.created_at,
     review: r.review,
     reviewNote: r.review_note,

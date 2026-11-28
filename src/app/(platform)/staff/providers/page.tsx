@@ -73,14 +73,28 @@ export default async function Page() {
                     <strong>{m.businessName}</strong> registered <strong>{m.name}</strong>
                     <br />
                     <span className="field__helper">
-                      {[m.kindLabel,
+                      {[m.variant || m.kindLabel,
+                        m.variant ? m.kindLabel : null,
                         m.identifier ? `serial ${m.identifier}` : "no serial given",
                         m.services.length ? `for ${serviceNames(m.services)}` : null,
+                        m.attachments.length ? `takes ${m.attachments.join(", ").toLowerCase()}` : null,
                         describeSpecs(m.kind, m.specs).map((x) => `${x.label}: ${x.value}`).join(", ") || null,
-                        m.hasPhoto ? "photo attached" : "no photo",
                         `submitted ${m.submittedAt.slice(0, 10)}`,
                       ].filter(Boolean).join(" · ")}
                     </span>
+                    {/* The photos themselves. A reviewer deciding whether a machine is real has
+                        to look at it, and a line saying "photo attached" is not looking at it. */}
+                    {m.photos.length > 0 ? (
+                      <span className="equipment-review__photos">
+                        {m.photos.map((photo) => (
+                          <a key={photo.id} href={photo.src} target="_blank" rel="noopener">
+                            {/* eslint-disable-next-line @next/next/no-img-element -- served from
+                                our own staff-only route, which the image loader cannot read. */}
+                            <img src={photo.src} alt={`${m.name}, photo`} className="equipment-review__photo" />
+                          </a>
+                        ))}
+                      </span>
+                    ) : <span className="field__helper">No photo was attached.</span>}
                     {m.notes ? <><br /><span className="field__helper">{m.notes}</span></> : null}
                   </span>
                   {/* Rejecting asks for a reason in the same breath: the provider has to be able to

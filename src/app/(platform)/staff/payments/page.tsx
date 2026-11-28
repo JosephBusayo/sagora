@@ -9,7 +9,8 @@ import { requireFinance } from "@/lib/session";
 import { formatAmount } from "@/lib/money";
 import { METHODS, awaitingPayment, methodLabel, openCases, paymentsFor } from "@/lib/payments";
 import {
-  RELEASE_STATUS_LABEL, openDisputes, openPayoutRequests, pendingReleases, reconcile, releasesFor,
+  CHASE_AFTER_DAYS, RELEASE_STATUS_LABEL, openDisputes, openPayoutRequests, pendingReleases, reconcile,
+  releasesFor, unansweredCompletions,
 } from "@/lib/settlement";
 import { FEE_POLICY } from "@/lib/fee";
 import { jobForRequest, JOB_STATUS_LABEL, type JobStatus } from "@/lib/jobs";
@@ -25,6 +26,7 @@ const TABS = [
   { id: "collect", label: "To collect" },
   { id: "cases", label: "Cases" },
   { id: "disputes", label: "Disputes" },
+  { id: "unanswered", label: "Unanswered" },
   { id: "releases", label: "Money out" },
   { id: "books", label: "Reconciliation" },
 ] as const;
@@ -54,6 +56,7 @@ export default async function Page({
   const staff = await requireFinance();
   const sp = await searchParams;
   const tab = TABS.some((t) => t.id === sp.tab) ? sp.tab! : "collect";
+  const unanswered = await unansweredCompletions();
 
   const collect = await awaitingPayment();
   const cases = await openCases();
@@ -391,6 +394,38 @@ export default async function Page({
                       <PendingButton name="outcome" value="release" className="button">Pay the provider</PendingButton>
                     </div>
                   </form>
+                </section>
+              ))}
+            </>
+          )
+        ) : null}
+
+        {/* Work a provider says is finished that the farmer has gone quiet on. There is no timer
+            that accepts it for them (Joseph, 25 Nov 2026) — somebody here rings round, and the
+            money stays where it is until a person decides. */}
+        {tab === "unanswered" ? (
+          unanswered.length === 0 ? (
+            <EmptyState icon="jobs" title="Nothing is waiting on a farmer"
+              body={`Work a provider reported more than ${CHASE_AFTER_DAYS} days ago that the farmer has not answered will appear here.`} />
+          ) : (
+            <>
+              <p className="field__helper">
+                The provider says these are finished and the farmer has neither confirmed them nor
+                raised a concern. Nothing is paid out and nothing is released automatically: ring
+                the farmer, and if the work really is done, they can confirm it on their request.
+              </p>
+              {unanswered.map((u) => (
+                <section key={u.requestId} className="staff__item">
+                  <h2>{u.reference}</h2>
+                  <dl className="setup__summary">
+                    <dt>Provider</dt><dd>{u.businessName}</dd>
+                    <dt>Farmer</dt><dd>{u.farmerName} · {u.farmerPhone}{u.farmerEmail ? ` · ${u.farmerEmail}` : ""}</dd>
+                    <dt>Reported finished</dt><dd>{when(u.reportedAt)} ({u.daysWaiting} days ago)</dd>
+                    <dt>Held against this job</dt><dd>{formatAmount(u.heldMinor)}</dd>
+                  </dl>
+                  <p className="field__helper">
+                    <Link href={`/staff/requests/${u.requestId}`}>Open the request</Link>
+                  </p>
                 </section>
               ))}
             </>

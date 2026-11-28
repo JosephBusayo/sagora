@@ -169,8 +169,32 @@ export const paidJobCount = async (businessId: string): Promise<number> => {
 };
 
 /**
+ * How long after the farmer confirms the work before the money can leave.
+ *
+ * Joseph, 25 Nov 2026. Measured from `job.confirmed_at` — the moment the farmer accepted the
+ * work — and deliberately not from the provider marking it finished, which is the provider's
+ * own say-so and is not the event being waited on. It gives either side a day to raise
+ * something that only became obvious afterwards.
+ */
+export const HOLD_HOURS = 24;
+
+/** When the money against a confirmed job becomes payable, or null if it is not confirmed. */
+export function releasableAt(confirmedAt: string | null): string | null {
+  if (!confirmedAt) return null;
+  const at = Date.parse(confirmedAt);
+  return Number.isFinite(at) ? new Date(at + HOLD_HOURS * 3600_000).toISOString() : null;
+}
+
+/** Whether the holding period on a confirmed job has run out yet. */
+export const holdElapsed = (confirmedAt: string | null, now = new Date()): boolean => {
+  const at = releasableAt(confirmedAt);
+  return at !== null && now.toISOString() >= at;
+};
+
+/**
  * Prepares a payout. The provider gets paid once the farmer has confirmed the work — not when the
- * provider reports it, and never while a concern is open.
+ * provider reports it, never while a concern is open, and not until the holding period that
+ * starts at the farmer's confirmation has run out.
  */
 export async function preparePayout(preparerId: string, requestId: string): Promise<Outcome<string>> {
   const agreement = await agreementFor(requestId);
@@ -182,6 +206,22 @@ export async function preparePayout(preparerId: string, requestId: string): Prom
   if (job.status === "disputed") return { ok: false, reason: "The farmer has raised a concern. Settle that before any payout." };
   if (job.status !== "completed") {
     return { ok: false, reason: "The farmer has not confirmed delivery yet. A reported job is not a confirmed one." };
+  }
+  // The holding period, read from the clock rather than from a swept column, so it is right the
+  // moment it becomes right. Checked here because this is the one door the money leaves by.
+  //
+  // A dispute Sagora has already decided in the provider's favour does not wait again: the day
+  // exists so that a farmer who confirmed too quickly can still speak up, and a farmer who
+  // disputed and was heard has had rather more than a day's say. The resolution is the event,
+  // not the confirmation it writes.
+  const adjudicated = await db.get(
+    "SELECT 1 AS yes FROM audit_log WHERE entity_id=? AND action='dispute.release' LIMIT 1", requestId);
+  if (!adjudicated && !holdElapsed(job.confirmedAt)) {
+    const at = releasableAt(job.confirmedAt);
+    return {
+      ok: false,
+      reason: `The farmer confirmed this work less than ${HOLD_HOURS} hours ago. It can be paid out from ${at?.slice(0, 16).replace("T", " ")} UTC.`,
+    };
   }
 
   const held = await balance(account.funds(requestId));
@@ -487,6 +527,81 @@ const payoutRequest = (r: PayoutRequestRow): PayoutRequest => ({
 /** What Sagora has approved and owes this business right now. */
 export const walletBalance = (businessId: string) => balance(account.payable(businessId));
 
+/**
+ * The wallet as a provider needs to read it: what is theirs, and what is not theirs yet.
+ *
+ * Joseph, 25 Nov 2026: "Provider wallets must distinguish actual received funds from locked and
+ * withdrawable funds." A single balance could not: money sitting against a job the farmer has
+ * not confirmed looked exactly like money a provider could take out today, and the first they
+ * heard otherwise was the refusal.
+ *
+ * Each figure is counted from what actually governs it, not from a status column:
+ *
+ *  - `withdrawable` is the payable account, which only a release puts money into, and a release
+ *    only happens after the farmer confirms and the holding period runs out.
+ *  - `held` is money received against jobs that are not finished, not confirmed, or disputed.
+ *    It is the provider's to look forward to and nobody's to spend.
+ *  - `maturing` is confirmed work still inside its {@link HOLD_HOURS} window, with the hour it
+ *    becomes available — the one figure that answers "when", which is what gets asked.
+ */
+export type Wallet = {
+  withdrawableMinor: number;
+  heldMinor: number;
+  maturingMinor: number;
+  /** The earliest moment any maturing money becomes available, if some is. */
+  nextReleaseAt: string | null;
+  receivedMinor: number;
+  withdrawnMinor: number;
+};
+
+export async function walletFor(businessId: string): Promise<Wallet> {
+  const withdrawableMinor = await walletBalance(businessId);
+
+  // Every job this business has an agreement on, with what is still held against it and where
+  // the job has got to. One query: a provider with forty jobs should not make forty.
+  const rows = await db.all<{ request_id: string; status: string; confirmed_at: string | null; held: number }>(
+    `SELECT a.request_id, COALESCE(j.status, 'unscheduled') AS status, j.confirmed_at,
+            (SELECT COALESCE(SUM(l.amount_minor), 0) FROM ledger_entry l WHERE l.account = 'funds:' || a.request_id) AS held
+       FROM agreement a LEFT JOIN job j ON j.request_id = a.request_id
+      WHERE a.business_id = ?`, businessId);
+
+  let heldMinor = 0;
+  let maturingMinor = 0;
+  let nextReleaseAt: string | null = null;
+  for (const r of rows) {
+    const held = Number(r.held);
+    if (held <= 0) continue;
+    const confirmed = r.status === "completed" && r.confirmed_at;
+    if (!confirmed) {
+      heldMinor += held;
+      continue;
+    }
+    if (holdElapsed(r.confirmed_at)) {
+      // Confirmed, out of its holding period, and nobody has prepared the release yet. It is
+      // the provider's, so it reads as held rather than as available: what makes it available
+      // is a release, and that is Sagora's to prepare.
+      heldMinor += held;
+      continue;
+    }
+    maturingMinor += held;
+    const at = releasableAt(r.confirmed_at);
+    if (at && (nextReleaseAt === null || at < nextReleaseAt)) nextReleaseAt = at;
+  }
+
+  const received = await db.get<{ n: number }>(
+    `SELECT COALESCE(SUM(p.amount_minor), 0) AS n FROM payment p
+       JOIN agreement a ON a.request_id = p.request_id WHERE a.business_id = ?`, businessId);
+  const withdrawn = await db.get<{ n: number }>(
+    "SELECT COALESCE(SUM(net_minor), 0) AS n FROM release WHERE kind='payout' AND status='paid' AND beneficiary=?",
+    businessId);
+
+  return {
+    withdrawableMinor, heldMinor, maturingMinor, nextReleaseAt,
+    receivedMinor: Number(received?.n ?? 0),
+    withdrawnMinor: Number(withdrawn?.n ?? 0),
+  };
+}
+
 export async function openPayoutRequest(businessId: string): Promise<PayoutRequest | null> {
   const r = await db.get("SELECT * FROM payout_request WHERE business_id=? AND status='requested'", businessId) as PayoutRequestRow | undefined;
   return r ? payoutRequest(r) : null;
@@ -582,4 +697,57 @@ export async function resolveDispute(staffId: string, requestId: string, outcome
   }
   await audit(staffId, `dispute.${outcome}`, requestId, note);
   return { ok: true };
+}
+
+/* --------------------------------------- work the farmer never answered about */
+
+/**
+ * How long a farmer has to confirm or object before Sagora chases it.
+ *
+ * Joseph, 25 Nov 2026, deciding the policy this needed: a person at Sagora decides, and nothing
+ * is ever accepted automatically. So this is the age at which a job joins a staff queue — not a
+ * deadline after which money moves. A provider waiting on a silent farmer gets somebody ringing
+ * round, which is what they actually want; a farmer who is simply busy does not lose their say
+ * because a timer ran out.
+ */
+export const CHASE_AFTER_DAYS = 7;
+
+export type Unanswered = {
+  requestId: string; reference: string; businessId: string; businessName: string;
+  farmerName: string; farmerPhone: string; farmerEmail: string;
+  reportedAt: string; daysWaiting: number; heldMinor: number;
+};
+
+/**
+ * Jobs a provider said were finished that the farmer has neither confirmed nor objected to.
+ *
+ * Read from the clock, like every other deadline in Sagora, so the list is right the moment it
+ * becomes right rather than after a nightly sweep has been round.
+ */
+export async function unansweredCompletions(afterDays = CHASE_AFTER_DAYS): Promise<Unanswered[]> {
+  const cutoff = new Date(Date.now() - afterDays * 86400_000).toISOString();
+  const rows = await db.all<{
+    request_id: string; reference: string; business_id: string; business_name: string;
+    contact_name: string; contact_phone: string; contact_email: string; reported_at: string; held: number;
+  }>(`SELECT j.request_id, r.reference, j.business_id, b.name AS business_name,
+             r.contact_name, r.contact_phone, r.contact_email, j.reported_at,
+             (SELECT COALESCE(SUM(l.amount_minor), 0) FROM ledger_entry l WHERE l.account = 'funds:' || j.request_id) AS held
+        FROM job j
+        JOIN service_request r ON r.id = j.request_id
+        JOIN provider_business b ON b.id = j.business_id
+       WHERE j.status = 'work_reported' AND j.reported_at IS NOT NULL AND j.reported_at <= ?
+       ORDER BY j.reported_at ASC`, cutoff);
+
+  return rows.map((r) => ({
+    requestId: r.request_id,
+    reference: r.reference,
+    businessId: r.business_id,
+    businessName: r.business_name,
+    farmerName: r.contact_name,
+    farmerPhone: r.contact_phone,
+    farmerEmail: r.contact_email,
+    reportedAt: r.reported_at,
+    daysWaiting: Math.floor((Date.now() - Date.parse(r.reported_at)) / 86400_000),
+    heldMinor: Number(r.held),
+  }));
 }
