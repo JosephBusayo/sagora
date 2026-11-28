@@ -57,7 +57,9 @@ ok("it appears in what a quote may choose", (await eq.selectableAssets(biz)).som
 console.log("\nCritical specifications block until they are recorded");
 const bare = await add({ kind: "tractor", name: "Bare tractor", identifier: "SN-BARE", ownership: "owned", notes: "" });
 ok("a tractor with no power or hitch is blocked", eq.unavailableReason(bare) !== null);
-ok("and the reason names what is missing", (eq.unavailableReason(bare) ?? "").toLowerCase().includes("engine power"));
+// "Engine power" and the free-text horsepower field were the same number asked twice; the
+// specification is the one that was kept, and it is called what it is (Joseph, 25 Nov 2026).
+ok("and the reason names what is missing", (eq.unavailableReason(bare) ?? "").toLowerCase().includes("horsepower"));
 ok("and says it as something to go and do", (eq.unavailableReason(bare) ?? "").toLowerCase().includes("recorded"));
 ok("missingCritical lists them", specs.missingCritical("tractor", {}).length === 3);
 ok("a drum seeder is not asked for a PTO", !specs.specsFor("other").some((x) => x.id === "pto" && x.critical));

@@ -104,6 +104,10 @@ export type AssetView = {
   id: string; kind: string; kindLabel: string; name: string; identifier: string;
   ownership: "owned" | "leased"; status: "active" | "retired"; notes: string; retiredReason: string;
   brand: string; model: string; year: string; horsepower: string; implements: string; services: string[];
+  /** The size or model within its kind: "3-disc plough", "5 tons". Empty where a kind has none. */
+  variant: string;
+  /** Implement kinds this machine can be fitted with. Only ever set on a power unit. */
+  attachments: string[];
   availability: string; unavailable: string | null; faults: FaultView[];
   /** Where this machine stands with Sagora: pending, approved or rejected (migration 035). */
   review: "pending" | "approved" | "rejected";
@@ -963,13 +967,13 @@ export function EquipmentList({
         {canEdit ? (
           <button type="button" className="button button--inline" onClick={() => setEditing("new")}>
             <Icon name="plus" size={18} />
-            Add equipment
+            Add machine
           </button>
         ) : null}
       </div>
 
       {assets.length === 0 ? (
-        <div className="table-card"><EmptyState icon="equipment" title="No equipment yet" body="No equipment on your register yet." /></div>
+        <div className="table-card"><EmptyState icon="equipment" title="No machines yet" body="No machines on your register yet." /></div>
       ) : shown.length === 0 ? (
         <div className="table-card">
           <EmptyState icon="equipment" title="Nothing matches"

@@ -276,6 +276,60 @@ ok("an approved machine is not disturbed by an ordinary edit", await (async () =
   return (await equipment.getAsset(p.biz, fresh.id))!.review === "approved";
 })());
 
+/* ------------------------------------------- the sizes a machine comes in, and what it takes */
+
+console.log("\nKarim's list is sizes of machines the register already knew");
+const cat = await import("../src/lib/catalogue");
+ok("a plough comes in three sizes", cat.variantsFor("plough").length === 3);
+ok("2, 3 and 4 disc", cat.variantsFor("plough").join(", ") === "2-disc plough, 3-disc plough, 4-disc plough");
+ok("a harrow comes in two", cat.variantsFor("harrow").join(", ") === "14-disc harrow, 16-disc harrow");
+ok("a trailer in four weights", cat.variantsFor("trailer").length === 4);
+ok("the blade is a levelling blade, front or rear", cat.variantsFor("leveller").includes("Front blade"));
+ok("a tractor has no sizes of its own", cat.variantsFor("tractor").length === 0);
+
+console.log("\nWhat a machine can be fitted with depends on what it is");
+ok("a tractor takes implements", cat.attachmentKindsFor("tractor").includes("plough"));
+ok("grouped, so the live services come first",
+  cat.attachmentGroupsFor("tractor")[0]?.label === "For the work Sagora sells today");
+ok("a combine takes nothing: it is the whole machine", cat.attachmentKindsFor("combine").length === 0);
+ok("nor does a plough, which is itself an implement", cat.attachmentKindsFor("plough").length === 0);
+
+console.log("\nBoth are checked when a machine is saved, not merely offered");
+const sized = await approved({
+  kind: "plough", name: "Three furrow", identifier: "SN-REG-V1", ownership: "owned", notes: "",
+  specs: { powerNeeded: "70", hitch: "Three-point category 2" },
+  variant: "3-disc plough",
+  // A plough cannot carry a plough. Offered to nobody, and refused if posted anyway.
+  attachments: ["plough"],
+});
+ok("the variant is kept", sized.variant === "3-disc plough");
+ok("the attachment a plough cannot take is dropped", sized.attachments.length === 0);
+
+const invented = await approved({
+  kind: "plough", name: "Five furrow", identifier: "SN-REG-V2", ownership: "owned", notes: "",
+  specs: { powerNeeded: "70", hitch: "Three-point category 2" },
+  variant: "9-disc plough",
+});
+ok("a size the catalogue does not list is dropped", invented.variant === "");
+
+const fitted = await approved({
+  kind: "tractor", name: "Fitted tractor", identifier: "SN-REG-V3", ownership: "owned", notes: "",
+  specs: { power: "95", hitch: "Three-point category 2", lift: "2600" },
+  attachments: ["plough", "reaper", "tractor"],
+});
+ok("a tractor keeps the implements it can take", fitted.attachments.includes("plough") && fitted.attachments.includes("reaper"));
+ok("and not the ones it cannot", !fitted.attachments.includes("tractor"));
+
+console.log("\nHorsepower is asked for once, not twice");
+const specs = await import("../src/lib/specs");
+ok("the specification is called horsepower", specs.specsFor("tractor").some((x) => x.label === "Horsepower"));
+ok("and it is required", specs.specsFor("tractor").some((x) => x.id === "power" && x.critical));
+ok("own power source is no longer asked for", !specs.specsFor("harvester").some((x) => x.id === "ownEngine"));
+// A machine registered before the two were merged kept its figure in the old column.
+await db.run("UPDATE equipment SET horsepower='88', specs='{\"hitch\":\"Drawbar\",\"lift\":\"2000\"}' WHERE id=?", fitted.id);
+const legacy = (await equipment.getAsset(p.biz, fitted.id))!;
+ok("the old column is read when the specification is empty", legacy.specs.power === "88");
+
 console.log("\nNothing here touched the money");
 ok("the ledger was never involved", (await db.all("SELECT 1 FROM ledger_entry")).length === 0);
 

@@ -11,6 +11,7 @@ import { SERVICES } from "@/lib/business";
 import { SERIAL_STATES, type SerialStatus } from "@/lib/equipment";
 import { VERDICTS, savePairing, type Verdict } from "@/lib/pairing";
 import { specsFor } from "@/lib/specs";
+import { attachmentKindsFor, variantsFor } from "@/lib/catalogue";
 import type { FormState } from "@/lib/auth-flows";
 
 const str = (fd: FormData, k: string) => (typeof fd.get(k) === "string" ? String(fd.get(k)).trim() : "");
@@ -32,6 +33,11 @@ function parse(fd: FormData) {
   const horsepower = str(fd, "horsepower");
   const implements_ = str(fd, "implements");
   const identifier = str(fd, "identifier");
+  // The size within the kind, and what the machine can be fitted with (Karim's list, 28 Nov
+  // 2026). Both are checked against the catalogue again in lib/equipment.ts, so a form posted by
+  // hand cannot invent a variant or hang a reaper off a trailer.
+  const variant = str(fd, "variant");
+  const attachments = fd.getAll("attachments").map(String).filter((a) => attachmentKindsFor(kind).includes(a));
   const services = fd.getAll("services").map(String).filter((s) => serviceIds.includes(s));
   const availability = str(fd, "availability") || "available";
   const ownership = str(fd, "ownership");
@@ -55,16 +61,22 @@ function parse(fd: FormData) {
   }
 
   const fieldErrors: Record<string, string> = {};
-  if (!kindIds.includes(kind)) fieldErrors.kind = "Choose the equipment type";
+  if (!kindIds.includes(kind)) fieldErrors.kind = "Choose the machine type";
+  // A kind that comes in sizes has to say which: a "plough" on a quote tells a farmer much less
+  // than a 3-disc plough, and the reviewer approving it needs the same detail.
+  const sizes = variantsFor(kind);
+  if (sizes.length > 0 && !sizes.includes(variant)) fieldErrors.variant = "Choose which one it is";
   if (!brand) fieldErrors.brand = "Enter the brand";
   else if (brand.length > 40) fieldErrors.brand = "Use 40 characters or fewer";
   if (!model) fieldErrors.model = "Enter the model";
   else if (model.length > 40) fieldErrors.model = "Use 40 characters or fewer";
   const y = Number(year);
   if (year && (!/^\d{4}$/.test(year) || y < 1940 || y > new Date().getFullYear() + 1)) fieldErrors.year = "Enter a year like 2022";
+  // Horsepower is a specification now, not a field of its own (see lib/specs.ts): the form asked
+  // for the same number twice. The old column is still written from whatever a caller sends, so
+  // nothing that used it breaks, and `withLegacyPower` reads it for machines registered before.
   const hp = Number(horsepower);
   if (horsepower && (!/^\d{1,4}$/.test(horsepower) || hp < 1 || hp > 1000)) fieldErrors.horsepower = "Enter the horsepower as a number, like 75";
-  if (implements_.length > 120) fieldErrors.implements = "Use 120 characters or fewer";
   // Required since the review with Karim (22 Nov 2026). A quote now names specific machines and
   // accepting one commits them, so "the tractor" has to mean one identifiable tractor: without
   // this, two identical machines on a register cannot be told apart on a job sheet or a dispute.
@@ -119,13 +131,14 @@ function parse(fd: FormData) {
     fieldErrors,
     values: {
       kind, brand, model, year, horsepower, implements: implements_, identifier, services: services.join(","), availability,
+      variant, attachments: attachments.join(","),
       serialStatus, assetRef, lessor, leaseFrom, leaseTo, leaseNotes, location, custodian, ...specValues,
     },
     input: {
       kind, name, identifier, ownership: ownership as "owned" | "leased", notes,
       brand, model, year, horsepower, implements: implements_, services, availability: availability as Availability,
       serialStatus: serialStatus as SerialStatus, assetRef,
-      lessor, leaseFrom, leaseTo, leaseNotes, location, custodian, specs,
+      lessor, leaseFrom, leaseTo, leaseNotes, location, custodian, specs, variant, attachments,
     },
   };
 }
@@ -151,6 +164,12 @@ export async function saveAsset(_prev: FormState, fd: FormData): Promise<FormSta
     savedId = (await addAsset(business.id, user.id, { ...input, submissionKey: str(fd, "submissionKey") || null })).id;
   }
   if (photo) await setPhoto(business.id, user.id, savedId, photo);
+  // The second of the two (Joseph, 25 Nov 2026: "a maximum of two images per machine"). The
+  // cover is the one on the card and the list; this one sits beside it in the gallery, which
+  // already holds further photos and already caps how many there may be.
+  const sentSecond = str(fd, "photo2");
+  const second = sentSecond ? parsePhoto(sentSecond) : null;
+  if (second) await addGalleryPhoto(business.id, user.id, savedId, second);
   revalidatePath("/provider/equipment");
   return { notice: id ? "Equipment updated." : `${input.name} added to your equipment.` };
 }

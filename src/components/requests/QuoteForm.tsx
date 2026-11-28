@@ -303,7 +303,7 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
       {/* Chosen with the price, not after the farmer has committed: the farmer compares machines
           as well as figures, and the job starts out already carrying them. */}
       <fieldset className={`field quote-assets${e.assetIds ? " field--invalid" : ""}`}>
-        <legend className="field__label">Equipment you will put on this work</legend>
+        <legend className="field__label">Machines you will put on this work</legend>
         {assets.length === 0 ? (
           <p className="field__helper">
             You have no equipment available for work. Add a machine, or clear its faults, before quoting.

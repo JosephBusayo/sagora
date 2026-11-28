@@ -8,15 +8,16 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Field } from "@/components/auth/Field";
 import { specsFor } from "@/lib/specs";
+import { attachmentGroupsFor, kindLabelOf, variantsFor } from "@/lib/catalogue";
 import { saveAsset } from "@/app/(platform)/provider/(app)/equipment/actions";
 import type { FormState } from "@/lib/auth-flows";
 import type { AssetView } from "./EquipmentList";
-import { PhotoPicker } from "./PhotoPicker";
+import { MachinePhotos } from "./MachinePhotos";
 import { clearDraft, restoreDraft, saveDraft } from "@/components/app/draft";
 
 type Option = { id: string; label: string };
 
-/** Which step of Add equipment each field is on, so a server error opens the right one. */
+/** Which step of Add machine each field is on, so a server error opens the right one. */
 const STEP_OF: Record<string, number> = {
   kind: 0, brand: 0, model: 0, year: 0, identifier: 0, serialStatus: 0, assetRef: 0,
   lessor: 0, leaseFrom: 0, leaseTo: 0,
@@ -54,7 +55,7 @@ function Chips({ name, legend, options, checked, type, error }: {
 }
 
 /**
- * Add equipment, in the design's three steps, and Edit details, as one page. All three steps are
+ * Add machine, in the design's three steps, and Edit details, as one page. All three steps are
  * one form: the steps only show and hide fields, so nothing typed is lost moving between them,
  * and the server checks everything once at the end.
  */
@@ -78,6 +79,12 @@ export function AssetModal({ asset, kinds, services, availability, serialStates,
   const [step, setStep] = useState(0);
   // Which specifications to ask for depends on the kind, so the form follows the select.
   const [kind, setKind] = useState(asset?.kind ?? "");
+  // The size within that kind, and what the machine can be fitted with: both follow the kind,
+  // so both are read from the catalogue every time it changes (Karim's list, 28 Nov 2026).
+  const [variant, setVariant] = useState(asset?.variant ?? "");
+  const variants = variantsFor(kind);
+  const attachmentGroups = attachmentGroupsFor(kind);
+  const fitted = new Set(asset?.attachments ?? []);
   // Lease fields only exist on a leased machine, and the handover says Owned or Leased has no
   // default — a provider has to say which.
   const [ownership, setOwnership] = useState(asset?.ownership ?? "");
@@ -147,14 +154,14 @@ export function AssetModal({ asset, kinds, services, availability, serialStates,
     <div className="modal-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) close(); }}>
       <div className="modal modal--asset" role="dialog" aria-modal="true" aria-labelledby="asset-title" ref={ref}>
         <div className="modal__head modal__head--center">
-          <h2 id="asset-title">{editing ? "Edit details" : "Add equipment"}</h2>
-          <p>{editing ? "Edit details about your equipment" : "Tell us about your equipment"}</p>
+          <h2 id="asset-title">{editing ? "Edit details" : "Add machine"}</h2>
+          <p>{editing ? "Edit details about your machine" : "Tell us about your machine"}</p>
         </div>
         <form ref={form} action={action} className="form-soft"
           // Every keystroke and every chip, rather than only on moving between steps: the provider
           // who loses signal mid-field is the one this is for.
           onInput={remember} onChange={remember}>
-          <CheckFirst title="Check the equipment details" action={editing ? "Save changes" : "Add equipment"} />
+          <CheckFirst title="Check the machine details" action={editing ? "Save changes" : "Add machine"} />
           {asset ? <input type="hidden" name="id" value={asset.id} /> : null}
           {!asset && submissionKey ? <input type="hidden" name="submissionKey" value={submissionKey} /> : null}
           {asset ? <input type="hidden" name="ownership" value={asset.ownership} /> : null}
@@ -162,15 +169,32 @@ export function AssetModal({ asset, kinds, services, availability, serialStates,
 
           <div className="form-step" hidden={!shown(0)}>
             <div className={`field${e.kind ? " field--invalid" : ""}`}>
-              <label className="field__label" htmlFor="a-kind">Equipment type</label>
+              <label className="field__label" htmlFor="a-kind">Machine type</label>
               <div className="field__box">
-                <select id="a-kind" name="kind" className="field__input" value={kind} onChange={(ev) => setKind(ev.target.value)}>
-                  <option value="">Select equipment type</option>
+                <select id="a-kind" name="kind" className="field__input" value={kind}
+                  onChange={(ev) => { setKind(ev.target.value); setVariant(""); }}>
+                  <option value="">Select machine type</option>
                   {kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
                 </select>
               </div>
               {e.kind ? <p className="field__error">{e.kind}</p> : null}
             </div>
+
+            {/* The size or model within that type: a 3-disc plough, a 5-ton trailer. Karim's list
+                of 28 Nov 2026. Only shown for the types that come in sizes. */}
+            {variants.length > 0 ? (
+              <div className={`field${e.variant ? " field--invalid" : ""}`}>
+                <label className="field__label" htmlFor="a-variant">Which one</label>
+                <div className="field__box">
+                  <select id="a-variant" name="variant" className="field__input" value={variant}
+                    onChange={(ev) => setVariant(ev.target.value)}>
+                    <option value="">Select</option>
+                    {variants.map((x) => <option key={x} value={x}>{x}</option>)}
+                  </select>
+                </div>
+                {e.variant ? <p className="field__error">{e.variant}</p> : null}
+              </div>
+            ) : null}
             <Field name="brand" label="Brand" placeholder="eg: CAT" defaultValue={val("brand", legacyBrand)} error={e.brand} />
             <Field name="model" label="Model" placeholder="eg: 5075E" defaultValue={val("model", asset?.model ?? "")} error={e.model} />
             <Field name="year" label="Year (optional)" placeholder="eg: 2022" inputMode="numeric" required={false} defaultValue={val("year", asset?.year ?? "")} error={e.year} />
@@ -248,9 +272,32 @@ export function AssetModal({ asset, kinds, services, availability, serialStates,
           </div>
 
           <div className="form-step" hidden={!shown(1)}>
-            <Field name="horsepower" label="Horsepower (HP)" placeholder="eg: 75" inputMode="numeric" required={false} defaultValue={val("horsepower", asset?.horsepower ?? "")} error={e.horsepower} />
-            <Field name="implements" label="Implement(s) or attachment(s)" placeholder="eg: 4-disc plough, harrow, planter" required={false}
-              defaultValue={val("implements", asset?.implements ?? "")} error={e.implements} />
+            {/* Horsepower is asked for once, as a specification, further down: it used to be here
+                as well, and a figure asked for twice is a figure that disagrees with itself
+                (Joseph, 25 Nov 2026). The free-text "implements" line is replaced by the tick
+                list below, which the server can actually read. */}
+            {attachmentGroups.length > 0 ? (
+              <fieldset className="field asset-attachments">
+                <legend className="field__label">What this machine can take</legend>
+                <p className="field__helper">
+                  Tick the implements it can be fitted with. Whether one particular plough fits
+                  this particular tractor is checked separately, machine by machine.
+                </p>
+                {attachmentGroups.map((group) => (
+                  <div key={group.label} className="asset-attachments__group">
+                    <p className="field__label field__label--soft">{group.label}</p>
+                    <div className="setup__checks">
+                      {group.kinds.map((k) => (
+                        <label key={k} className="setup__check">
+                          <input type="checkbox" name="attachments" value={k} defaultChecked={fitted.has(k)} />
+                          <span>{kindLabelOf(k)}</span>
+                        </label>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </fieldset>
+            ) : null}
             <Chips name="services" legend="Services" type="checkbox" options={services}
               checked={(v.services ?? asset?.services.join(",") ?? "").split(",").filter(Boolean)} error={e.services} />
 
@@ -297,10 +344,12 @@ export function AssetModal({ asset, kinds, services, availability, serialStates,
           </div>
 
           <div className="form-step" hidden={!(editing || step === 2)}>
-            {editing
-              ? <PhotoPicker name="photo" label="Photo (optional)" current={asset?.photo} emptyText="Add an image" />
-              : <PhotoPicker name="photo" label="Add images of your equipment" current={asset?.photo} emptyText="Upload photos"
-                  helper="Add clear photos of your equipment (max 5MB each)" />}
+            <MachinePhotos
+              names={["photo", "photo2"]}
+              current={[asset?.photo ?? null, asset?.gallery?.[0]?.src ?? null]}
+              label={editing ? "Photos (optional)" : "Photos of your machine"}
+              helper="One of the whole machine and one of the plate or the implement on the back is plenty. Sagora's reviewer sees both."
+            />
             {e.photo ? <p className="field__error">{e.photo}</p> : null}
           </div>
 
@@ -326,7 +375,7 @@ export function AssetModal({ asset, kinds, services, availability, serialStates,
               {step > 0 && !editing ? "Back" : "Cancel"}
             </button>
             {editing || step === 2
-              ? <Submit label={editing ? "Save changes" : "Add equipment"} />
+              ? <Submit label={editing ? "Save changes" : "Add machine"} />
               : <button type="button" className="button" onClick={next}>Continue</button>}
           </div>
         </form>

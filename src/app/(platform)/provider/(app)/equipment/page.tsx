@@ -17,7 +17,7 @@ import { downtimeLabel } from "@/lib/downtime-kinds";
 import { db } from "@/lib/db";
 import { EquipmentList, type AssetView } from "@/components/equipment/EquipmentList";
 
-export const metadata: Metadata = { title: "Equipment" };
+export const metadata: Metadata = { title: "My Machines" };
 export const dynamic = "force-dynamic";
 
 export default async function Page() {
@@ -54,6 +54,8 @@ export default async function Page() {
       gallery: gallery.map((p) => ({ id: p.id, src: `/provider/equipment/gallery/${p.id}` })),
       galleryFull: gallery.length >= MAX_GALLERY_PHOTOS,
       unavailable: unavailableReason(a),
+      variant: a.variant,
+      attachments: a.attachments,
       review: a.review,
       reviewNote: a.reviewNote,
       // Where it has actually been, for the district filter. A fact, unlike `location` (free text)
@@ -117,11 +119,14 @@ export default async function Page() {
   }));
 
   return (
-    <Shell crumb={{ label: "Equipment", icon: "equipment" }} user={{ name: user.name }}>
-      {/* "Equipment", like the tab, the crumb and the menu item beside it. */}
+    <Shell crumb={{ label: "My Machines", icon: "equipment" }} user={{ name: user.name }}>
+      {/* "My Machines", like the tab, the crumb and the menu item beside it. Joseph, 25 Nov
+          2026: providers register tractors and harvesters, and "equipment" made them hunt for
+          the word. The database still says equipment — renaming a table to change a label would
+          be the tail wagging the dog. */}
       <PageHead
-        title="Equipment"
-        subtitle="Manage the equipment you use for farm services"
+        title="My Machines"
+        subtitle="Manage the machines you use for farm services"
       />
       <EquipmentList
         assets={assets}

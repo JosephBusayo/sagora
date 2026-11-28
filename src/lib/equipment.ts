@@ -2,7 +2,8 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { db } from "./db";
 import { audit } from "./business";
-import { cleanSpecs, missingCritical, parseSpecs, type SpecValues } from "./specs";
+import { cleanSpecs, missingCritical, parseSpecs, specsFor, type SpecValues } from "./specs";
+import { attachmentKindsFor, variantsFor } from "./catalogue";
 
 /**
  * The equipment register: every physical asset a provider owns or leases.
@@ -89,6 +90,10 @@ export type Asset = {
   brand: string; model: string; year: string; horsepower: string; implements: string;
   /** Service ids this machine is used for. */
   services: string[]; availability: Availability;
+  /** The size or model within its kind: "3-disc plough", "5 tons". Empty where a kind has none. */
+  variant: string;
+  /** Implement kinds this machine can be fitted with. Only ever set on a power unit. */
+  attachments: string[];
   /** When its photo was last set, or null with no photo. Doubles as a cache-buster in the photo URL. */
   photoAt: string | null;
   /** Open faults, newest first. A blocking one makes the asset unavailable. */
@@ -158,6 +163,7 @@ type Row = {
   location?: string | null; custodian?: string | null; location_at?: string | null; location_by?: string | null;
   lessor?: string | null; lease_from?: string | null; lease_to?: string | null; lease_notes?: string | null;
   authorised_by?: string | null; specs?: string | null;
+  variant?: string | null; attachments?: string | null;
   acquired_on?: string | null; supplier?: string | null; purchase_cost_minor?: number | null;
   purchase_currency?: string | null; donor?: string | null; use_restrictions?: string | null;
 };
@@ -170,6 +176,36 @@ const faultFrom = (r: FaultRow): Fault => ({
   id: r.id, equipmentId: r.equipment_id, severity: r.severity, description: r.description,
   reportedAt: r.reported_at, resolvedAt: r.resolved_at, resolution: r.resolution,
 });
+
+/** A JSON array column read back defensively: anything unreadable counts as nothing recorded. */
+function parseList(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const v: unknown = JSON.parse(raw);
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * The machine's specifications, with the old horsepower column folded in.
+ *
+ * Horsepower used to be asked for twice: once as the `horsepower` column and once as the `power`
+ * specification. The form now asks once (see lib/specs.ts), and a machine registered before that
+ * keeps whatever it had — read from the column when the specification is empty, so nothing
+ * already typed is lost and no machine is suddenly blocked for a critical value it did record,
+ * only in the other box.
+ */
+function withLegacyPower(r: Row): SpecValues {
+  const specs = parseSpecs(r.specs);
+  const legacy = (r.horsepower ?? "").trim();
+  if (!specs.power && legacy && specsFor(r.kind).some((x) => x.id === "power")) {
+    const number = /[0-9]+(\.[0-9]+)?/.exec(legacy)?.[0];
+    if (number) specs.power = number;
+  }
+  return specs;
+}
 
 async function withFaults(r: Row): Promise<Asset> {
   const faults = await db.all("SELECT * FROM equipment_fault WHERE equipment_id=? AND resolved_at IS NULL ORDER BY reported_at DESC", r.id) as FaultRow[];
@@ -201,7 +237,9 @@ async function withFaults(r: Row): Promise<Asset> {
     locationAt: r.location_at ?? "", locationBy: r.location_by ?? "",
     lessor: r.lessor ?? "", leaseFrom: r.lease_from ?? "", leaseTo: r.lease_to ?? "", leaseNotes: r.lease_notes ?? "",
     authorisedBy: r.authorised_by ?? "",
-    specs: parseSpecs(r.specs),
+    variant: r.variant ?? "",
+    attachments: parseList(r.attachments),
+    specs: withLegacyPower(r),
     acquiredOn: r.acquired_on ?? "", supplier: r.supplier ?? "",
     purchaseCostMinor: r.purchase_cost_minor ?? null, purchaseCurrency: r.purchase_currency ?? "",
     donor: r.donor ?? "", useRestrictions: r.use_restrictions ?? "",
@@ -315,6 +353,10 @@ export type AssetInput = {
   leaseNotes?: string;
   authorisedBy?: string;
   specs?: SpecValues;
+  /** The size or model within the kind. Anything not in the catalogue's list is dropped. */
+  variant?: string;
+  /** Implement kinds this power unit can take. Anything the kind cannot take is dropped. */
+  attachments?: string[];
   acquiredOn?: string;
   supplier?: string;
   purchaseCostMinor?: number | null;
@@ -343,6 +385,10 @@ function extras(input: AssetInput, now: string) {
     leaseNotes: input.ownership === "leased" ? (input.leaseNotes ?? "").trim() : "",
     authorisedBy: (input.authorisedBy ?? "").trim(),
     specs: JSON.stringify(specs),
+    // Both are checked against the catalogue rather than stored as sent: a variant this kind
+    // does not come in, or an implement this machine cannot take, is a form posted by hand.
+    variant: variantsFor(input.kind).includes((input.variant ?? "").trim()) ? (input.variant ?? "").trim() : "",
+    attachments: JSON.stringify((input.attachments ?? []).filter((a) => attachmentKindsFor(input.kind).includes(a))),
     acquiredOn: (input.acquiredOn ?? "").trim(),
     supplier: (input.supplier ?? "").trim(),
     purchaseCostMinor: input.purchaseCostMinor ?? null,
@@ -401,8 +447,8 @@ export async function addAsset(businessId: string, actorId: string, input: Asset
        asset_ref, serial_status, condition, condition_note, location, custodian, location_at, location_by,
        lessor, lease_from, lease_to, lease_notes, authorised_by, specs,
        acquired_on, supplier, purchase_cost_minor, purchase_currency, donor, use_restrictions, submission_key,
-       submitted_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+       submitted_at, variant, attachments)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
      id, businessId, input.kind, input.name, input.identifier, input.ownership, input.notes,
      input.brand ?? "", input.model ?? "", input.year ?? "", input.horsepower ?? "", input.implements ?? "",
      (input.services ?? []).join(","), input.availability ?? "available", now, now,
@@ -411,7 +457,7 @@ export async function addAsset(businessId: string, actorId: string, input: Asset
      x.acquiredOn, x.supplier, x.purchaseCostMinor, x.purchaseCurrency, x.donor, x.useRestrictions, key,
      // `review` is left to the column's own default of 'pending': a machine nobody at Sagora has
      // seen is not usable, however it got here. This only records when it joined the queue.
-     now);
+     now, x.variant, x.attachments);
   if (!inserted.changes) {
     // Both attempts arrived together and the other one won the unique index. Nothing of this one
     // was written, so there is nothing to undo.
@@ -449,7 +495,8 @@ export async function updateAsset(businessId: string, actorId: string, id: strin
        submitted_at = CASE WHEN ? = 1 THEN ? ELSE submitted_at END,
        asset_ref=?, serial_status=?, condition=?, condition_note=?, location=?, custodian=?, location_at=?, location_by=?,
        lessor=?, lease_from=?, lease_to=?, lease_notes=?, authorised_by=?, specs=?,
-       acquired_on=?, supplier=?, purchase_cost_minor=?, purchase_currency=?, donor=?, use_restrictions=?
+       acquired_on=?, supplier=?, purchase_cost_minor=?, purchase_currency=?, donor=?, use_restrictions=?,
+       variant=?, attachments=?
        WHERE id=? AND business_id=? AND status='active'`,
        input.kind, input.name, input.identifier, input.ownership, input.notes,
        input.brand ?? "", input.model ?? "", input.year ?? "", input.horsepower ?? "", input.implements ?? "",
@@ -459,6 +506,7 @@ export async function updateAsset(businessId: string, actorId: string, id: strin
        keepLocationAt === now ? actorId : before.locationBy,
        x.lessor, x.leaseFrom, x.leaseTo, x.leaseNotes, x.authorisedBy, x.specs,
        x.acquiredOn, x.supplier, x.purchaseCostMinor, x.purchaseCurrency, x.donor, x.useRestrictions,
+       x.variant, x.attachments,
        id, businessId);
   if (!res.changes) return false;
 

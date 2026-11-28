@@ -806,6 +806,27 @@ a.topbar__round:hover, a.topbar__user:hover { background: var(--color-hover); te
 .field--computed .field__box--readonly { background: var(--color-surface-muted, #f6f7f0); border-style: dashed; align-items: center; }
 .field--computed output { display: block; width: 100%; font-weight: 600; color: var(--color-card-title); }
 .quote-covers .setup__checks { gap: 10px 20px; }
+
+/* Two photo slots side by side, each one a drop target. They stack on a phone, where dragging
+   is not a thing anyone does and the whole slot is a tap target instead. */
+.machine-photos__slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 8px; }
+.machine-photos__slot { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 150px; padding: 10px; border: 2px dashed var(--color-border); border-radius: 16px; background: var(--color-surface); text-align: center; }
+.machine-photos__slot--over { border-color: var(--color-primary, #4b6b23); background: #f2f6e8; }
+.machine-photos__slot--filled { border-style: solid; padding: 8px; }
+.machine-photos__img { width: 100%; height: 118px; object-fit: cover; border-radius: 10px; }
+.machine-photos__actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; justify-content: center; }
+.machine-photos__empty { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%;
+  padding: 14px 6px; border: 0; background: none; cursor: pointer; color: var(--color-text-muted); font: inherit; }
+.machine-photos__text { font-weight: 600; color: var(--color-card-title); }
+.machine-photos__input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+@media (max-width: 420px) {
+  .machine-photos__slots { grid-template-columns: 1fr; }
+}
+
+/* The attachment list, grouped into what Sagora sells today and everything else. */
+.asset-attachments__group + .asset-attachments__group { margin-top: 12px; }
+.field__label--soft { font-weight: 500; color: var(--color-text-muted); }
 .asset__notes { margin: 0; color: var(--color-text-muted); font: 400 13px/1.45 var(--font-sans); }
 .asset__faults { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px;
   border-top: 1px solid var(--color-hairline); padding-top: 12px; }

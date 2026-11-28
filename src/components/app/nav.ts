@@ -22,7 +22,7 @@ export const NAV: Record<Audience, { home: string; groups: NavGroup[]; personal:
           { href: "/provider/requests", label: "Requests", icon: "requests" },
           { href: "/provider/quotes", label: "My quotes", icon: "quotes" },
           { href: "/provider/jobs", label: "Jobs", icon: "jobs" },
-          { href: "/provider/equipment", label: "Equipment", icon: "equipment" },
+          { href: "/provider/equipment", label: "My Machines", icon: "equipment" },
           { href: "/provider/payments", label: "Payments", icon: "payments" },
           { href: "/provider/notifications", label: "Notifications", icon: "bell" },
         ],

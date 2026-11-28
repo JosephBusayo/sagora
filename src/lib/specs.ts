@@ -36,8 +36,19 @@ export type Spec = {
 
 /* ------------------------------------------------------------- the specifications */
 
+/**
+ * The machine's horsepower.
+ *
+ * Joseph, 25 Nov 2026: "Horsepower must be compulsory. Investigate Engine Power and Horsepower.
+ * If both fields represent the same information, retain one." They did represent the same
+ * information — this specification and the older free-text `horsepower` column on the equipment
+ * row, which the form asked for separately a few fields earlier. This is the one that is kept:
+ * it is per-kind, it is validated as a number, and `missingCritical` already blocks a machine
+ * that has not recorded it. The column stays in the database and is read as a fallback for
+ * machines registered before this, so nothing already typed is lost.
+ */
 const POWER: Spec = {
-  id: "power", label: "Engine power", kind: "number", unit: "hp",
+  id: "power", label: "Horsepower", kind: "number", unit: "hp",
   hint: "What the machine produces at the PTO or the drawbar.", critical: true,
 };
 
@@ -85,10 +96,19 @@ const SPACING: Spec = { id: "spacing", label: "Row spacing", kind: "number", uni
 const TANK: Spec = { id: "tank", label: "Tank capacity", kind: "number", unit: "L" };
 const HEADER: Spec = { id: "header", label: "Header or cutting width", kind: "number", unit: "m", critical: true };
 
+/**
+ * Gone from the form (Joseph, 25 Nov 2026: "Remove the Own Power Source specification").
+ *
+ * What it recorded, the catalogue already knows: `isSelfContainedFor` says which machines do a
+ * job without a tractor, from the kind, for every service. Asking a provider to say it again
+ * per machine added a required field that could contradict the rule the scheduler actually
+ * follows. Kept out of SPECS_BY_KIND rather than deleted, so a value already recorded against a
+ * machine still parses and is not thrown away.
+ */
 const OWN_ENGINE: Spec = {
   id: "ownEngine", label: "Own power source", kind: "choice",
   options: ["Needs a tractor", "Own engine", "Electric motor"],
-  hint: "A unit with its own engine needs no tractor reserving alongside it.", critical: true,
+  hint: "A unit with its own engine needs no tractor reserving alongside it.",
 };
 
 /* --------------------------------------------------------------- kind to specs */
@@ -103,9 +123,11 @@ export const SPECS_BY_KIND: Record<string, readonly Spec[]> = {
   tractor: [POWER, POWER_BASIS, HITCH, PTO, HYDRAULICS, LIFT, TOW, WEIGHT],
   plough: [POWER_NEEDED, POWER_BASIS, HITCH, WIDTH, DEPTH, WEIGHT],
   harrow: [POWER_NEEDED, POWER_BASIS, HITCH, WIDTH, WEIGHT],
-  harvester: [OWN_ENGINE, POWER, HEADER, WIDTH, WEIGHT],
+  harvester: [POWER, HEADER, WIDTH, WEIGHT],
+  combine: [POWER, HEADER, WIDTH, WEIGHT],
+  power_tiller: [POWER, POWER_BASIS, HITCH, PTO, WIDTH, WEIGHT],
   trailer: [HITCH, TOW, WEIGHT],
-  other: [POWER_NEEDED, POWER_BASIS, HITCH, PTO, HYDRAULICS, WIDTH, WEIGHT, ROWS, SPACING, TANK, OWN_ENGINE],
+  other: [POWER_NEEDED, POWER_BASIS, HITCH, PTO, HYDRAULICS, WIDTH, WEIGHT, ROWS, SPACING, TANK],
 };
 
 export const specsFor = (kind: string): readonly Spec[] => SPECS_BY_KIND[kind] ?? BASE;

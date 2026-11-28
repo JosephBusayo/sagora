@@ -326,3 +326,65 @@ export function kitSentence(service: string): string {
 
 /** "plough" becomes "a plough"; "auger" becomes "an auger". Only ever used on kind labels. */
 export const article = (noun: string) => `${/^[aeiou]/i.test(noun) ? "an" : "a"} ${noun}`;
+
+/* --------------------------------------------------- the sizes a machine comes in */
+
+/**
+ * The variants of each kind: the sizes and models Sagora actually deals in.
+ *
+ * Karim's list of 28 November 2026. A 3-disc plough is a plough, so the kind is unchanged and
+ * the size sits beside it — which keeps every pairing, service rule and registered machine
+ * working, and still puts the detail in front of the farmer comparing two quotes and the
+ * reviewer deciding whether to approve one.
+ *
+ * A kind with no entry here simply has no variants to choose from, and the form does not ask.
+ */
+export const VARIANTS: Record<string, readonly string[]> = {
+  plough: ["2-disc plough", "3-disc plough", "4-disc plough"],
+  harrow: ["14-disc harrow", "16-disc harrow"],
+  trailer: ["3 tons", "5 tons", "8–10 tons", "15 tons"],
+  // Karim lists the blade twice, by where it hangs. Both are the levelling blade the catalogue
+  // already knows; which end it goes on is the thing worth recording.
+  leveller: ["Front blade", "Multipurpose rear blade"],
+  combine: ["FM World combine harvester", "Other combine harvester"],
+};
+
+export const variantsFor = (kind: string): readonly string[] => VARIANTS[kind] ?? [];
+
+/**
+ * The implements a power unit can be fitted with, offered when one is registered.
+ *
+ * Drawn from the catalogue rather than written out again: anything that is not a power unit and
+ * that some service names as an implement can go on the back of a tractor. A combine or a
+ * harvester takes nothing — it is the whole machine — so it is offered nothing.
+ *
+ * What a provider ticks here is a claim about their own machine, not an engineering approval.
+ * Whether one particular plough fits one particular tractor is `asset_pairing`, judged by a
+ * person, per service. This does not stand in for that and is never read in its place.
+ */
+export function attachmentKindsFor(kind: string): string[] {
+  return attachmentGroupsFor(kind).flatMap((g) => g.kinds);
+}
+
+/**
+ * The same list, in two groups, because twenty-three tick-boxes in one block is not a choice.
+ *
+ * The first group is the implements the three live services actually use; the second is
+ * everything else the catalogue knows, which a provider may still own and which Karim's list
+ * names — a ridger, a rotavator, a trailer. Ticking one of those says what the machine can take,
+ * not that Sagora sells the work yet.
+ */
+export function attachmentGroupsFor(kind: string): { label: string; kinds: string[] }[] {
+  if (!isPowerUnit(kind)) return [];
+  // A self-contained harvester pulls nothing: every service it can do, it does alone.
+  const carries = SERVICES.some((s) => canPower(s.id, kind) && !isSelfContainedFor(s.id, kind));
+  if (!carries) return [];
+
+  const live = new Set(activeServices().flatMap((s) => implementKindsFor(s.id)));
+  const all = new Set(SERVICES.flatMap((s) => implementKindsFor(s.id)));
+  const implement = (k: (typeof KINDS)[number]) => !k.power && all.has(k.id);
+  return [
+    { label: "For the work Sagora sells today", kinds: KINDS.filter((k) => implement(k) && live.has(k.id)).map((k) => k.id) },
+    { label: "Other implements", kinds: KINDS.filter((k) => implement(k) && !live.has(k.id)).map((k) => k.id) },
+  ].filter((g) => g.kinds.length > 0);
+}
