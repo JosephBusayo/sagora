@@ -9,7 +9,7 @@ export const metadata: Metadata = { title: "Create a provider account" };
 export default function Page() {
   return (
     <AuthShell
-      image="/auth/sign-up.jpg"
+      image="/auth/provider-sign-up.jpg"
       title="Create a provider account"
       subtitle="Enter your email address to continue"
       footer={

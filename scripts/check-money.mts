@@ -310,7 +310,14 @@ console.log("\nRequest kinds");
   const driver = await operator(biz, "Direct driver");
   const kit = (over: {
     amountMinor: number; includes: string; startDate: string; assetIds?: string[]; operatorId?: string;
-  }) => ({ note: "", daysToComplete: 2, dailyRateMinor: 10000, assetIds: [mach], operatorId: driver, ...over });
+  }) => {
+    // The rate follows the total, because sendQuote now refuses a quote whose rate, days and
+    // total do not agree.
+    const days = 2;
+    const rate = over.amountMinor / days;
+    if (!Number.isInteger(rate)) throw new Error(`${over.amountMinor} does not divide into ${days} days`);
+    return { note: "", daysToComplete: days, dailyRateMinor: rate, assetIds: [mach], operatorId: driver, ...over };
+  };
   const other = await user("Owner other", "provider");
   const otherBiz = await business(other, "Other Business");
   const coverage = (id: string) => ({ id, operatingDistricts: ["Bo"], services: ["ploughing"] });

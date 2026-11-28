@@ -1,7 +1,8 @@
 import { PendingButton } from "@/components/app/PendingButton";
 import { OPERATING_DISTRICTS, SERVICES, districtLabel } from "@/lib/business";
 import type { CoverageRow } from "@/lib/coverage";
-import { addAreaAction, dropAreaAction } from "@/app/(platform)/provider/(app)/settings/actions";
+import { dropAreaAction } from "@/app/(platform)/provider/(app)/settings/actions";
+import { AddArea } from "./AddArea";
 
 const label = (id: string) => SERVICES.find((s) => s.id === id)?.label ?? id;
 
@@ -49,29 +50,13 @@ export function WorkAreas({ rows, canEdit }: { rows: CoverageRow[]; canEdit: boo
         ))}
       </ul>
       {canEdit ? (
-        <form action={addAreaAction} className="form-soft work-areas__add">
-          <div className="field">
-            <label className="field__label" htmlFor="area-district">Add a district</label>
-            <div className="field__box">
-              <select id="area-district" name="district" className="field__input" defaultValue="" required>
-                <option value="">Select a district</option>
-                {OPERATING_DISTRICTS.map((d) => <option key={d} value={d}>{d}</option>)}
-              </select>
-            </div>
-          </div>
-          <fieldset className="field setup__services">
-            <legend className="field__label">Services there</legend>
-            <div className="setup__checks">
-              {SERVICES.map((s) => (
-                <label key={s.id} className="setup__check">
-                  <input type="checkbox" name="services" value={s.id} />
-                  <span>{s.label}</span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-          <PendingButton className="button button--inline">Send for review</PendingButton>
-        </form>
+        <AddArea
+          districts={OPERATING_DISTRICTS}
+          services={SERVICES}
+          // Everything already covered or already asked for, so neither is offered again.
+          covered={Object.fromEntries(OPERATING_DISTRICTS.map((d) =>
+            [d, rows.filter((r) => r.district === d).map((r) => r.service)]))}
+        />
       ) : null}
     </section>
   );

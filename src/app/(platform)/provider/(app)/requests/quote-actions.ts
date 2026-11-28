@@ -21,6 +21,21 @@ import type { FormState } from "@/lib/auth-flows";
 const str = (fd: FormData, k: string) => (typeof fd.get(k) === "string" ? String(fd.get(k)).trim() : "");
 const today = () => new Date().toISOString().slice(0, 10);
 
+/**
+ * The two coverage ticks, written the way the farmer reads them.
+ *
+ * Stored in the same `includes` column the free-text line used, so every screen, email and
+ * invoice that already shows "what the price covers" keeps working and quotes sent before this
+ * still read as their provider wrote them.
+ */
+function coversText(values: FormDataEntryValue[]): string {
+  const has = (x: string) => values.includes(x);
+  if (has("fuel") && has("transport")) return "Fuel and transport";
+  if (has("fuel")) return "Fuel";
+  if (has("transport")) return "Transport";
+  return "Neither fuel nor transport";
+}
+
 export async function sendQuoteAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const { user, business, permission } = await requireWorkspace();
   if (permission === "view_jobs") return { error: "You do not have permission to send quotes." };
@@ -37,8 +52,7 @@ export async function sendQuoteAction(_prev: FormState, fd: FormData): Promise<F
   const isPackage = ops.length > 1;
 
   const raw = {
-    amount: str(fd, "amount"),
-    includes: str(fd, "includes"),
+    includes: coversText(fd.getAll("covers")),
     startDate: str(fd, "startDate"),
     days: str(fd, "days"),
     dailyRate: str(fd, "dailyRate"),
@@ -52,28 +66,34 @@ export async function sendQuoteAction(_prev: FormState, fd: FormData): Promise<F
   // The stage fields are named after the operation they belong to, so they are carried whole.
   const stageValues: Record<string, string> = {};
   for (const [k, v] of fd.entries()) if (k.startsWith("stage-") && typeof v === "string") stageValues[k] = v.trim();
-  const values = { ...raw, ...stageValues, assetIds: assetIds.join(","), confirmCapacity: confirmed ? "yes" : "" };
+  const coverPicks = fd.getAll("covers").filter((c): c is string => c === "fuel" || c === "transport");
+  const values = {
+    ...raw, ...stageValues, assetIds: assetIds.join(","), covers: coverPicks.join(","),
+    confirmCapacity: confirmed ? "yes" : "",
+  };
 
   const fieldErrors: Record<string, string> = {};
-  const amountMinor = parseAmount(raw.amount);
   const days = Number(raw.days);
   const dailyRateMinor = parseAmount(raw.dailyRate);
-  if (raw.includes.length < 3) fieldErrors.includes = "Say what the price covers";
-  if (raw.includes.length > 300) fieldErrors.includes = "Use 300 characters or fewer";
+  // The total is worked out here, from the rate and the days, and whatever the form may have
+  // posted for it is ignored (Joseph, 25 Nov 2026). A price a farmer agrees to has to be the one
+  // the two numbers beside it produce, and the only way to guarantee that is to not read it.
+  const amountMinor = dailyRateMinor !== null && Number.isInteger(days) && days >= 1
+    ? dailyRateMinor * days
+    : null;
   // One stage: the price, the start and the days are typed once, and these are the fields on the
   // form. A package has none of them — its figures are the stages added up, further down.
   if (!isPackage) {
-    if (amountMinor === null) fieldErrors.amount = "Enter the total price, for example 1,500.00";
     if (!raw.startDate) fieldErrors.startDate = "Choose the day you can start";
     else if (raw.startDate < today()) fieldErrors.startDate = "Choose a date in the future";
     if (!raw.days) fieldErrors.days = "Say how many days the work will take";
     else if (!Number.isInteger(days) || days < 1 || days > 120) fieldErrors.days = "Enter a whole number of days, from 1 to 120";
-    // The handover asks for the rate as well as the total: "capture numeric working days, daily rate
-    // and service total". It is checked against the total rather than used to compute it, because
-    // the total is what the farmer agrees to and a provider may round it.
+    // The handover asks for all three on the record: "numeric working days, daily rate and
+    // service total". Two of them are asked for and the third is arithmetic.
     if (dailyRateMinor === null) fieldErrors.dailyRate = "Enter your rate for one working day";
-    else if (amountMinor !== null && days >= 1 && dailyRateMinor * days !== amountMinor) {
-      fieldErrors.amount = `The total should be ${days} × your daily rate. Change the rate, the days or the total.`;
+    else if (dailyRateMinor <= 0) fieldErrors.dailyRate = "Enter a rate above zero";
+    if (!fieldErrors.dailyRate && !fieldErrors.days && amountMinor === null) {
+      fieldErrors.amount = "The total could not be worked out. Check the daily rate and the days.";
     }
   }
   if (assetIds.length === 0) fieldErrors.assetIds = "Choose the equipment you will put on this work";
@@ -157,8 +177,11 @@ export async function sendQuoteAction(_prev: FormState, fd: FormData): Promise<F
     for (const o of ops) {
       const start = str(fd, `stage-${o.id}-start`);
       const stageDays = Number(str(fd, `stage-${o.id}-days`) || "0");
-      const stageAmount = parseAmount(str(fd, `stage-${o.id}-amount`));
       const stageRate = parseAmount(str(fd, `stage-${o.id}-rate`));
+      // Worked out here, exactly as the single-stage total is, and never read from the form.
+      const stageAmount = stageRate !== null && Number.isInteger(stageDays) && stageDays >= 1
+        ? stageRate * stageDays
+        : null;
       if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) {
         fieldErrors[`stage-${o.id}-start`] = `Choose the day ${o.serviceLabel.toLowerCase()} starts`;
       } else if (start < today()) {
@@ -167,12 +190,10 @@ export async function sendQuoteAction(_prev: FormState, fd: FormData): Promise<F
       if (!Number.isInteger(stageDays) || stageDays < 1 || stageDays > 120) {
         fieldErrors[`stage-${o.id}-days`] = "Enter a whole number of days, from 1 to 120";
       }
-      if (stageAmount === null || stageAmount <= 0) {
-        fieldErrors[`stage-${o.id}-amount`] = "Enter the price for this stage";
-      }
       if (stageRate === null) fieldErrors[`stage-${o.id}-rate`] = "Enter your rate for one working day";
-      else if (stageAmount !== null && stageDays >= 1 && stageRate * stageDays !== stageAmount) {
-        fieldErrors[`stage-${o.id}-amount`] = `This stage should be ${stageDays} × your daily rate for it.`;
+      else if (stageRate <= 0) fieldErrors[`stage-${o.id}-rate`] = "Enter a rate above zero";
+      else if (stageAmount === null) {
+        fieldErrors[`stage-${o.id}-amount`] = "This stage's price could not be worked out. Check the rate and the days.";
       }
       built.push({
         operationId: o.id, service: o.service, sequence: o.sequence, startDate: start,

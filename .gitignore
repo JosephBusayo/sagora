@@ -64,3 +64,7 @@ sagora-keys/
 # The native app projects live on the mobile-app branch, not here.
 /android/
 /ios/
+
+# Full-resolution photo originals dropped into public/img for conversion. The web-sized JPEGs
+# that come out of them live in public/auth and are committed; the 16MB sources are not.
+/public/img/*.png

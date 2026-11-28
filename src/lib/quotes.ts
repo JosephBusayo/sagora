@@ -268,6 +268,23 @@ export async function sendQuote(requestId: string, businessId: string, actorId: 
     return { ok: false, reason: "Choose the operator who will do the work. A quote cannot be sent without one." };
   }
 
+  // The total is the daily rate times the days, and this is the floor under that rule (Joseph,
+  // 25 Nov 2026). The form works the figure out rather than asking for it and never reads what
+  // was posted — but the form is not the only way into this function, so the agreement a farmer
+  // can accept is checked here too. A quote whose three numbers disagree is refused outright
+  // rather than stored and argued about later.
+  if (input.dailyRateMinor * input.daysToComplete !== input.amountMinor) {
+    return {
+      ok: false,
+      reason: `The total has to be the daily rate times the days: ${input.daysToComplete} × the rate.`,
+    };
+  }
+  for (const stage of input.plan ?? []) {
+    if (stage.dailyRateMinor * stage.daysToComplete !== stage.amountMinor) {
+      return { ok: false, reason: "Every stage's price has to be its daily rate times its days." };
+    }
+  }
+
   // Every stage the farmer asked for. A single-service request is a list of one, so nothing below
   // has to ask which kind of request it is dealing with.
   const ops = await operationsFor(requestId);

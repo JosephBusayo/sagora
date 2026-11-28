@@ -75,10 +75,14 @@ const driver = await operator(biz, "Driver A");
 const kit = (over: {
   amountMinor: number; startDate: string; daysToComplete: number;
   assetIds?: string[]; operatorId?: string; includes?: string;
-}) => ({
-  includes: "Tractor", note: "", dailyRateMinor: 10000,
-  assetIds: [tractor.id], operatorId: driver, ...over,
-});
+}) => {
+  // The total is the daily rate times the days, and sendQuote refuses a quote whose three
+  // numbers disagree (Joseph, 25 Nov 2026), so the fixture derives the rate rather than
+  // carrying a fixed one that happens to contradict the amount a case asked for.
+  const rate = over.amountMinor / over.daysToComplete;
+  if (!Number.isInteger(rate)) throw new Error(`${over.amountMinor} does not divide into ${over.daysToComplete} days`);
+  return { includes: "Tractor", note: "", dailyRateMinor: rate, assetIds: [tractor.id], operatorId: driver, ...over };
+};
 
 console.log("\nDays to complete set the job window");
 const f1 = await user("Farmer One");
@@ -219,6 +223,32 @@ ok("a booked inspection still blocks the quote", (await inspections.inspectionBl
 await inspections.saveInspection(r5.id, biz, owner, { status: "completed", scheduledFor: inDays(0), findings: "Wet at the south end", openQuestions: "" });
 ok("a completed inspection lets the price through", (await inspections.inspectionBlocksQuote(r5.id, biz)) === null);
 ok("staff see it only while it is open", (await inspections.openInspections()).every((i) => i.requestId !== r5.id));
+
+/* ------------------------------------------- the total is arithmetic, not a typed figure */
+
+console.log("\nA quote's total has to be its daily rate times its days");
+const fp = await user("Farmer Priced");
+const rp = await request(fp, "Farmer Priced");
+const consistent = await quotes.sendQuote(rp.id, biz, owner, {
+  // Far out, so this case does not collide with the holds the earlier ones placed.
+  includes: "Fuel", note: "", startDate: inDays(300), daysToComplete: 3,
+  dailyRateMinor: 20000, amountMinor: 60000, assetIds: [tractor.id], operatorId: driver,
+});
+ok("three days at 200.00 is 600.00", consistent.ok);
+
+const rp2 = await request(await user("Farmer Priced Two"), "Farmer Priced Two");
+const inconsistent = await quotes.sendQuote(rp2.id, biz, owner, {
+  includes: "Fuel", note: "", startDate: inDays(310), daysToComplete: 3,
+  dailyRateMinor: 20000, amountMinor: 99999, assetIds: [tractor.id], operatorId: driver,
+});
+// The form never posts a total, but the form is not the only way in. A caller that supplies one
+// of its own is refused rather than quietly believed.
+ok("a total that disagrees with the rate is refused", !inconsistent.ok);
+ok("and the refusal says what the total should be",
+  !inconsistent.ok && inconsistent.reason.includes("daily rate times the days"));
+
+console.log("\nWhat the price covers is two ticks, in the farmer's words");
+ok("the quote carries them", (await quotes.currentQuote(rp.id, biz))?.includes === "Fuel");
 
 console.log(`\n${n - fails.length}/${n} checks passed.`);
 if (fails.length) process.exit(1);

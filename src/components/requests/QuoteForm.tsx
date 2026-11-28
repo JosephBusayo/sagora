@@ -4,7 +4,7 @@ import { CheckFirst } from "@/components/app/CheckFirst";
 import { today } from "@/components/app/today";
 import { useSafely } from "@/components/app/safely";
 import { FormNotice } from "@/components/app/FormNotice";
-import { useActionState, useEffect } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Field } from "@/components/auth/Field";
 import { sendQuoteAction } from "@/app/(platform)/provider/(app)/requests/quote-actions";
@@ -76,12 +76,54 @@ function DateField({ name, label, defaultValue, error, helper }: {
   );
 }
 
-/** The example matches the work, so a harvesting quote is not prompted with a plough. */
-const COVERS_EXAMPLE: Record<string, string> = {
-  ploughing: "Tractor, plough and operator",
-  harvesting: "Harvester, operator and fuel",
-  planting: "Tractor, planter and operator",
+
+/** "1,250.50" or "1250.5" as a number of cents, the same way the server reads it. */
+const minorOf = (raw: string): number | null => {
+  const cleaned = raw.replace(/[\s,]/g, "");
+  if (!/^\d+(\.\d{1,2})?$/.test(cleaned)) return null;
+  return Math.round(Number(cleaned) * 100);
 };
+
+const money = (minor: number) =>
+  `Le ${(minor / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+
+/**
+ * The total, worked out rather than typed.
+ *
+ * Read-only on purpose: days times rate is the whole of it, and letting a provider overtype the
+ * answer is how a quote comes to disagree with itself. The server recomputes it from the same two
+ * fields, so nothing here is trusted — this is the provider seeing what they are about to send.
+ */
+function Total({ label, rate, days, error }: { label: string; rate: string; days: string; error?: string }) {
+  const r = minorOf(rate);
+  const d = Number(days);
+  const total = r !== null && Number.isInteger(d) && d >= 1 ? r * d : null;
+  return (
+    <div className={`field field--computed${error ? " field--invalid" : ""}`}>
+      <span className="field__label">{label}</span>
+      <div className="field__box field__box--readonly">
+        <output className="field__input" aria-live="polite">
+          {total === null ? "Enter a daily rate and the days" : money(total)}
+        </output>
+      </div>
+      {error ? <p className="field__error">{error}</p> : (
+        <p className="field__helper">Worked out from the daily rate and the number of days.</p>
+      )}
+    </div>
+  );
+}
+
+/**
+ * What an older quote's free-text "covers" line was trying to say.
+ *
+ * Only ever used to pre-tick the boxes when a provider replaces a quote written before they
+ * existed. It guesses, and a wrong guess is visible and one click from being right.
+ */
+function wordsToCovers(words: string): string {
+  const text = words.toLowerCase();
+  return [text.includes("fuel") || text.includes("diesel") ? "fuel" : "",
+    text.includes("transport") || text.includes("haulage") ? "transport" : ""].filter(Boolean).join(",");
+}
 
 export function QuoteForm({ requestId, service, stages, existing, assets, operators, responseHours, onDone }: {
   requestId: string; service: string; existing: MyQuote | null;
@@ -110,6 +152,22 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
   // A rejected post hands back the ids it had; otherwise start from the quote being replaced.
   const chosen = new Set(v.assetIds !== undefined ? v.assetIds.split(",").filter(Boolean) : existing?.assetIds ?? []);
   const pack = stages.length > 1;
+
+  // What the price covers, as two ticks. A quote sent before this change carries a sentence in
+  // `includes`; its words are read for the two ticks so replacing it does not silently drop
+  // what the provider had already told the farmer.
+  const coversFrom = (v.covers ?? (existing ? wordsToCovers(existing.includes) : "")).split(",");
+  const coversFuel = coversFrom.includes("fuel");
+  const coversTransport = coversFrom.includes("transport");
+
+  // The two numbers the total is made of, tracked so it can be shown while it is being typed.
+  const [rate, setRate] = useState(v.dailyRate ?? existing?.dailyRateInput ?? "");
+  const [days, setDays] = useState(v.days ?? (existing ? String(existing.days) : ""));
+  const [stageFigures, setStageFigures] = useState<Record<string, string>>({});
+  const setStage = (id: string, what: "rate" | "days", value: string) =>
+    setStageFigures((f) => ({ ...f, [`${id}-${what}`]: value }));
+  const stageField = (id: string, what: "rate" | "days", fallback: string | undefined): string =>
+    stageFigures[`${id}-${what}`] ?? v[`stage-${id}-${what}`] ?? fallback ?? "";
 
   if (locked) {
     return (
@@ -148,8 +206,26 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
       {existing?.clash ? (
         <p className="notice notice--error" role="alert">{existing.clash} Change the dates or the equipment before the farmer tries to accept.</p>
       ) : null}
-      <Field name="includes" label="What the price covers" placeholder={COVERS_EXAMPLE[service] ?? "Equipment, operator and fuel"}
-        defaultValue={v.includes ?? existing?.includes} error={e.includes} />
+      {/* Joseph, 25 Nov 2026: two boxes instead of a sentence. A farmer comparing two quotes
+          could not compare "fuel and operator included" against "we bring diesel"; they can
+          compare two ticks. The equipment and the operator are named on the quote already. */}
+      <fieldset className="field quote-covers">
+        <legend className="field__label">What your price covers</legend>
+        <div className="setup__checks">
+          <label className="setup__check">
+            <input type="checkbox" name="covers" value="fuel" defaultChecked={coversFuel} />
+            <span>Fuel</span>
+          </label>
+          <label className="setup__check">
+            <input type="checkbox" name="covers" value="transport" defaultChecked={coversTransport} />
+            <span>Transport</span>
+          </label>
+        </div>
+        <p className="field__helper">
+          Tick what the farmer does not pay for separately. The farmer sees exactly this.
+        </p>
+        {e.covers ? <p className="field__error">{e.covers}</p> : null}
+      </fieldset>
 
       {pack ? (
         /* A package: every stage priced and dated on its own. The farmer sees that harrowing is one
@@ -173,7 +249,8 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
                   <div className="field__box">
                     <input id={`q-days-${stage.id}`} name={`stage-${stage.id}-days`} type="number" min={1} max={120}
                       step={1} inputMode="numeric" className="field__input"
-                      defaultValue={v[`stage-${stage.id}-days`] ?? (stage.days ? String(stage.days) : "1")} />
+                      defaultValue={v[`stage-${stage.id}-days`] ?? (stage.days ? String(stage.days) : "1")}
+                      onChange={(ev) => setStage(stage.id, "days", ev.currentTarget.value)} />
                   </div>
                   {e[`stage-${stage.id}-days`] ? <p className="field__error">{e[`stage-${stage.id}-days`]}</p> : null}
                 </div>
@@ -181,9 +258,10 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
               <div className="form-row">
                 <Field name={`stage-${stage.id}-rate`} label="Rate for one day (Le)" type="text" inputMode="numeric"
                   placeholder="750.00" defaultValue={v[`stage-${stage.id}-rate`] ?? stage.dailyRateInput}
-                  error={e[`stage-${stage.id}-rate`]} />
-                <Field name={`stage-${stage.id}-amount`} label="Price for this stage (Le)" type="text" inputMode="numeric"
-                  placeholder="1,500.00" defaultValue={v[`stage-${stage.id}-amount`] ?? stage.amountInput}
+                  error={e[`stage-${stage.id}-rate`]}
+                  onChange={(value) => setStage(stage.id, "rate", value)} />
+                <Total label="Price for this stage" rate={stageField(stage.id, "rate", stage.dailyRateInput)}
+                  days={stageField(stage.id, "days", stage.days ? String(stage.days) : "1")}
                   error={e[`stage-${stage.id}-amount`]} />
               </div>
             </div>
@@ -199,21 +277,26 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
               because it is the figure a provider actually knows and the total is what it adds up
               to (Joseph, 25 Nov 2026). */}
           <Field name="dailyRate" label="Your rate for one working day (Le)" type="text" inputMode="numeric" placeholder="750.00"
-            defaultValue={v.dailyRate ?? existing?.dailyRateInput} error={e.dailyRate} />
+            defaultValue={v.dailyRate ?? existing?.dailyRateInput} error={e.dailyRate}
+            onChange={setRate} />
           <div className="form-row">
             <DateField name="startDate" label="Can start on" defaultValue={v.startDate ?? existing?.startDate} error={e.startDate} />
             <div className={`field${e.days ? " field--invalid" : ""}`}>
               <label className="field__label" htmlFor="q-days">Days to finish the work</label>
               <div className="field__box">
                 <input id="q-days" name="days" type="number" min={1} max={120} step={1} inputMode="numeric" className="field__input"
-                  defaultValue={v.days ?? (existing ? String(existing.days) : "")} />
+                  defaultValue={v.days ?? (existing ? String(existing.days) : "")}
+                  onChange={(ev) => setDays(ev.currentTarget.value)} />
               </div>
               {e.days ? <p className="field__error">{e.days}</p> : <p className="field__helper">Counting the start day. The farmer sees this.</p>}
             </div>
           </div>
 
-          <Field name="amount" label="Total price (Le)" type="text" inputMode="numeric" placeholder="1,500.00"
-            defaultValue={v.amount ?? existing?.amountInput} error={e.amount} />
+          {/* Worked out, never typed: total = daily rate × days (Joseph, 25 Nov 2026). Shown so
+              the provider can see what they are about to send, and read-only so the figure the
+              farmer agrees to is always the one the two numbers above produce. The server works
+              it out again from the same two fields and ignores anything posted here. */}
+          <Total label="Total price" rate={rate} days={days} error={e.amount} />
         </>
       )}
 

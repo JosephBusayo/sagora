@@ -20,6 +20,8 @@ type Props = {
   /** A small grey icon at the start of the box, as the design marks a place with a pin. */
   icon?: IconName;
   maxLength?: number;
+  /** Told what was typed, for a field another field is worked out from. */
+  onChange?: (value: string) => void;
 };
 
 export function Field({
@@ -36,6 +38,7 @@ export function Field({
   prefix,
   icon,
   maxLength,
+  onChange,
 }: Props) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -77,7 +80,7 @@ export function Field({
           aria-invalid={shown ? true : undefined}
           aria-describedby={describedBy}
           onBlur={(e) => check(e.currentTarget)}
-          onInput={() => setLocal("")}
+          onInput={(e) => { setLocal(""); onChange?.(e.currentTarget.value); }}
         />
       </div>
       {shown ? (

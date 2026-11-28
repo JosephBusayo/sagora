@@ -799,6 +799,13 @@ a.topbar__round:hover, a.topbar__user:hover { background: var(--color-hover); te
 /* The approval line carries a sentence as well as a pill, so it reads as a paragraph rather
    than forcing the explanation onto one long line beside the chip. */
 .asset__review { margin: 0; }
+
+/* A figure the form works out rather than asks for: the total of a quote. It reads like the
+   fields around it so the eye does not stop, but it is flat and uneditable so it is plainly an
+   answer rather than a question. */
+.field--computed .field__box--readonly { background: var(--color-surface-muted, #f6f7f0); border-style: dashed; align-items: center; }
+.field--computed output { display: block; width: 100%; font-weight: 600; color: var(--color-card-title); }
+.quote-covers .setup__checks { gap: 10px 20px; }
 .asset__notes { margin: 0; color: var(--color-text-muted); font: 400 13px/1.45 var(--font-sans); }
 .asset__faults { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px;
   border-top: 1px solid var(--color-hairline); padding-top: 12px; }
