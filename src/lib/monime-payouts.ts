@@ -166,7 +166,13 @@ export async function settlePayout(payoutId: string): Promise<"paid" | "failed" 
   // The approver is recorded as having sent it, because they are who authorised it leaving.
   // The Monime reference is the proof, same as a transfer slip would have been.
   const ref = payout.destination?.transactionReference || payout.id;
-  const done = await markSent(row.approved_by ?? "system", row.id, "monime", ref);
+  // What Monime actually moved, read back from Monime rather than assumed. It should be the
+  // approved figure to the leone — that is the whole point of letting it do the sending — and
+  // `markSent` refuses if it is not, which is exactly the check a person gets.
+  const release = await getRelease(row.id);
+  if (!release) return "unknown";
+  const moved = typeof payout.amount?.value === "number" ? payout.amount.value : release.netMinor;
+  const done = await markSent(row.approved_by ?? "system", row.id, "monime", ref, moved);
   if (!done.ok) {
     logError("monime.payout.settle", new Error(`${row.id}: ${done.reason}`));
     return "waiting";

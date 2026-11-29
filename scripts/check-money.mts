@@ -198,7 +198,7 @@ console.log("\nPayment received, booking not confirmed");
   });
   const appr = await settlement.approveRelease(staffB, (prep as { value: string }).value);
   await ok("a second person can approve it", appr.ok);
-  const sent = await settlement.markSent(staffB, (prep as { value: string }).value, "mobile_money", "MM-REFUND-1");
+  const sent = await settlement.markSent(staffB, (prep as { value: string }).value, "mobile_money", "MM-REFUND-1", (await settlement.getRelease((prep as { value: string }).value))!.netMinor);
   await ok("the refund is sent", sent.ok);
   await ok("the money is no longer held", await payments.fundsFor(late.req.id) === 0);
   await ok("the ledger still balances", await ledger.ledgerIsBalanced());
@@ -245,10 +245,10 @@ console.log("\nPayout");
   await ok("the amount can be revised", (await settlement.reviseAmount(staffB, id, 140000)).ok);
   await ok("revising sent it back for approval", (await settlement.getRelease(id))?.status === "prepared");
   await ok("revising undid what was owed", await ledger.balance(`payable:${paid.biz}`) === 0);
-  await ok("sending is refused while unapproved", !(await settlement.markSent(staffB, id, "bank", "BK-OUT-1")).ok);
+  await ok("sending is refused while unapproved", !(await settlement.markSent(staffB, id, "bank", "BK-OUT-1", (await settlement.getRelease(id))!.netMinor)).ok);
 
   await settlement.approveRelease(staffB, id);
-  await ok("sending works once re-approved", (await settlement.markSent(staffB, id, "bank", "BK-OUT-1")).ok);
+  await ok("sending works once re-approved", (await settlement.markSent(staffB, id, "bank", "BK-OUT-1", (await settlement.getRelease(id))!.netMinor)).ok);
   await ok("nothing is left owed", await ledger.balance(`payable:${paid.biz}`) === 0);
   // The farmer paid 165,000, so a 140,000 payout leaves 25,000 against the job.
   await ok("the balance stays held after a reduced payout", await payments.fundsFor(paid.req.id) === 25000);
@@ -581,12 +581,12 @@ console.log("\nRevenue per machine, net of fees and attributable refunds");
   const refund = await settlement.prepareRefund(staffA, req.id, 11000, "The plough left a strip undone", plough.id);
   if (!refund.ok) throw new Error(`A14 refund failed: ${refund.reason}`);
   await settlement.approveRelease(staffB, refund.value!);
-  await settlement.markSent(staffB, refund.value!, "mobile_money", "MM-A14-REF");
+  await settlement.markSent(staffB, refund.value!, "mobile_money", "MM-A14-REF", (await settlement.getRelease(refund.value!))!.netMinor);
 
   const payout = await settlement.preparePayout(staffA, req.id);
   if (!payout.ok) throw new Error(`A14 payout failed: ${payout.reason}`);
   await settlement.approveRelease(staffB, payout.value!);
-  await settlement.markSent(staffB, payout.value!, "mobile_money", "MM-A14-OUT");
+  await settlement.markSent(staffB, payout.value!, "mobile_money", "MM-A14-OUT", (await settlement.getRelease(payout.value!))!.netMinor);
 
   let report = await revenue.revenueByMachine(p.biz);
   await ok("both machines are reported", report.machines.length === 2);
@@ -865,6 +865,51 @@ console.log("\nTranscribing a voice note is capped per caller");
   await ok("and overpaying never asks for a negative amount", depositOutstanding(price, fee, 400_000) === 0);
   await ok("an odd price rounds the half up, never down", depositRequired(333, 0) === 167);
   await ok("a free job still needs something to confirm against", depositRequired(0, 0) === 1);
+}
+
+
+
+// -------------------------------------------- the amount sent must be the amount approved
+// Joseph, 29 November 2026. Paying by hand means somebody types a figure into Monime, and
+// nothing compared that figure with the one two people approved: a slip recorded a payout of
+// the right size against a transfer of the wrong one, and only the books noticed, later. The
+// person now reads the amount off the receipt and it is checked here. Switching automatic
+// payouts on guarantees the same thing by not involving a person; this is the manual case.
+{
+  console.log("\nWhat was sent has to be what was approved");
+  const f = await paidJobFixture("exact");
+  await payments.recordPayment(staffA, {
+    requestId: f.req.id, amountMinor: 165000, method: "mobile_money", externalRef: "MM-EXACT", note: "",
+  });
+  await jobs.startWork(f.biz, f.owner, f.jobId);
+  await jobs.reportWork(f.biz, f.owner, f.jobId, 4, "Done");
+  await jobs.confirmDelivery(f.farmer, f.req.id);
+  await db.run("UPDATE job SET confirmed_at=? WHERE request_id=?",
+    new Date(Date.now() - (settlement.HOLD_HOURS + 1) * 3600_000).toISOString(), f.req.id);
+
+  const prep = await settlement.preparePayout(staffA, f.req.id);
+  if (!prep.ok) throw new Error(`payout prepare failed: ${prep.reason}`);
+  const rid = (prep as { value: string }).value;
+  await settlement.approveRelease(staffB, rid);
+  const net = (await settlement.getRelease(rid))!.netMinor;
+  await ok("there is something to send", net > 0);
+
+  const short = await settlement.markSent(staffB, rid, "mobile_money", "MM-SHORT", net - 100);
+  await ok("a transfer that went out short is refused", !short.ok);
+  await ok("and the refusal names what was approved", !short.ok && short.reason.includes("approved"));
+  await ok("nothing was recorded", (await settlement.getRelease(rid))?.status === "approved");
+  await ok("and the provider is still owed every leone", await ledger.balance(`payable:${f.biz}`) === net);
+
+  await ok("one leone too much is refused too",
+    !(await settlement.markSent(staffB, rid, "mobile_money", "MM-OVER", net + 1)).ok);
+  await ok("so is nothing at all",
+    !(await settlement.markSent(staffB, rid, "mobile_money", "MM-ZERO", 0)).ok);
+  await ok("and a reference is still required",
+    !(await settlement.markSent(staffB, rid, "mobile_money", "  ", net)).ok);
+
+  const right = await settlement.markSent(staffB, rid, "mobile_money", "MM-RIGHT", net);
+  await ok("the exact amount goes through", right.ok);
+  await ok("and clears what was owed", await ledger.balance(`payable:${f.biz}`) === 0);
 }
 
 

@@ -348,6 +348,17 @@ export default async function Page({
                           <span className="field__label">Transfer reference</span>
                           <input name="reference" className="field__input" />
                         </label>
+                        {/* Read off the receipt, not copied from the line above: the point is to
+                            catch a transfer that went out at the wrong size, and a prefilled box
+                            would only ever be agreed with. It must equal the approved amount or
+                            nothing is recorded. */}
+                        <label className="field">
+                          <span className="field__label">Amount you sent</span>
+                          <input name="amount" inputMode="decimal" className="field__input" placeholder="eg: 1,500.00" />
+                          <span className="field__helper">
+                            Type what actually left, from the receipt. It has to match the {formatAmount(r.netMinor)} approved.
+                          </span>
+                        </label>
                         <PendingButton className="button" formNoValidate>It has been sent</PendingButton>
                       </form>
                     </details>

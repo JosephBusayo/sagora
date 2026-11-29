@@ -7,6 +7,7 @@ import { agreementFor } from "./quotes";
 import { jobForRequest } from "./jobs";
 import { bookingFor } from "./payments";
 import { fundsAccount, getFinancialAccount, monimeConfigured } from "./monime";
+import { formatAmount } from "./money";
 
 /**
  * Money going out: payouts to providers and refunds to farmers.
@@ -383,12 +384,39 @@ export async function reviseAmount(actorId: string, id: string, amountMinor: num
 }
 
 /** Records that the money actually left — the transfer reference is the proof. */
-export async function markSent(actorId: string, id: string, method: string, externalRef: string): Promise<Outcome> {
+/**
+ * Records that an approved release has actually left.
+ *
+ * `sentMinor` is what the person says they sent, and it has to equal what was approved.
+ *
+ * Paying by hand means somebody types an amount into Monime, and until this asked, nothing
+ * compared that amount with the one two people had approved: a slip of a finger recorded a
+ * payout of the right size against a transfer of the wrong one, and the books only noticed
+ * later, through a provider's balance that would not clear. Now the figure is read off the
+ * receipt and checked here, so the approved figure is the sent figure — which is what switching
+ * automatic payouts on would guarantee anyway, done for the manual case too.
+ *
+ * It refuses rather than warns. A mismatch means either the transfer was wrong or the release
+ * was, and both of those need a person: revise the amount, have it approved again, and record
+ * it then.
+ */
+export async function markSent(
+  actorId: string, id: string, method: string, externalRef: string, sentMinor: number,
+): Promise<Outcome> {
   const release = await getRelease(id);
   if (!release) return { ok: false, reason: "That release no longer exists." };
   if (release.status !== "approved") return { ok: false, reason: "That release has not been approved yet." };
   const ref = externalRef.trim();
   if (!ref) return { ok: false, reason: "Enter the transfer reference." };
+  if (!Number.isInteger(sentMinor) || sentMinor <= 0) return { ok: false, reason: "Enter the amount you sent, like 1,500.00" };
+  if (sentMinor !== release.netMinor) {
+    return {
+      ok: false,
+      reason: `You sent ${formatAmount(sentMinor)} but ${formatAmount(release.netMinor)} was approved. `
+        + "Nothing has been recorded. If the transfer was right, change the amount here and have it "
+        + "approved again; if the transfer was wrong, put that right first.",
+    };
+  }
 
   await db.tx(async (t) => {
     const from = release.kind === "payout" ? account.payable(release.beneficiary) : account.refundable(release.requestId);

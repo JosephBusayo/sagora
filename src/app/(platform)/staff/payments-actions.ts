@@ -87,7 +87,10 @@ export async function markSentAction(fd: FormData) {
   const staff = await requireFinance();
   const id = str(fd, "id");
   const release = await getRelease(id);
-  const r = await markSent(staff.id, id, str(fd, "method"), str(fd, "reference"));
+  // What actually left, read off the receipt. markSent refuses if it is not what was approved.
+  const sent = parseAmount(str(fd, "amount"));
+  if (sent === null) await back("releases", "Enter the amount you sent, like 1,500.00", "err");
+  const r = await markSent(staff.id, id, str(fd, "method"), str(fd, "reference"), sent as number);
   revalidatePath("/staff/payments");
 
   if (r.ok && release) {

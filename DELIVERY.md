@@ -238,13 +238,21 @@ Run with throwaway provider, admin and farmer accounts, all since deleted.
 2. **A rejected machine does not hold up the application.** The business can be approved while one
    of its machines is sent back; the provider corrects that machine and resends it on its own.
 3. **Mobile money networks are Orange Money and Afrimoney**, the two Monime can address. Built.
+4. **A payout is per job, not per provider.** A provider owed for three jobs has three releases,
+   each prepared and approved on its own against the job that earned it. Grouping them into one
+   transfer was considered and rejected: the reference on a transfer should name the work it
+   pays for, and a provider querying one job should not have to unpick a lump sum. Their own
+   withdrawal request still shows one balance across everything.
+5. **What was sent must equal what was approved.** Recording a payout as sent now asks for the
+   amount that actually left, read off the receipt, and refuses if it is not the approved figure.
+   Paying by hand was the one place a typed number went unchecked.
 
 ### Still open, and not software questions
 
-4. **Escrow.** Sagora records what has been received against each job and releases it on the stated
+6. **Escrow.** Sagora records what has been received against each job and releases it on the stated
    rules. Where the balance sits in between, and under whose protection, is an arrangement between
    Sagora and its payment provider. It needs an answer before launch. The terms page names it as
    outstanding rather than claiming something the software cannot assert.
-5. **The cancellation scale after a deposit.** Decided case by case today. A fixed scale — what is
+7. **The cancellation scale after a deposit.** Decided case by case today. A fixed scale — what is
    returned at what notice, and what a provider keeps once they have travelled — would be fairer to
    both sides and needs agreeing. The terms page says so plainly rather than inventing one.
