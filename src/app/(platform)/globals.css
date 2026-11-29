@@ -1771,7 +1771,14 @@ button.chip:hover:not(:disabled) { background: #ececec; }
 .doc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .doc-list li { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 .doc-upload { display: grid; gap: 12px; }
-.doc-upload__pick { position: relative; justify-self: start; cursor: pointer; }
+/* A label, not a button. `.button` is `display: block`, and a button centres its own text while
+   a label does not — which is why this one sat in its top left corner. */
+.doc-upload__pick { position: relative; display: flex; align-items: center; justify-content: center; text-align: center; cursor: pointer; }
+/* One document slot: what it is for, what is in it, and the button that adds to it. */
+.doc-slot { display: grid; gap: 8px; }
+.doc-slot + .doc-slot { margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--color-hairline); }
+.doc-slot .field__helper { margin: 0; }
+.doc-slot .doc-list a { word-break: break-word; }
 /* -------- setup, in two steps -------- */
 /* The machines block matches the documents block: both are a thing being collected inside the
    step that asks for it, so they should not look like two different kinds of panel. */
