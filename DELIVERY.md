@@ -227,18 +227,24 @@ Run with throwaway provider, admin and farmer accounts, all since deleted.
 
 ---
 
-## 8. Decisions that need your confirmation
+## 8. Decisions
 
-1. **Readiness versus ownership.** A service can be *offered* when a provider owns the machines for
-   it; it can be *quoted* only when Sagora has approved those machines and the pairing is recorded.
-   They had to be separated — during setup nothing is approved yet, so the stricter rule would have
-   meant no provider could ever finish applying. Please confirm that is the split you want.
-2. **A rejected machine blocks nothing else.** The provider corrects it and resends. The
-   application itself can still be approved with one machine rejected. Say if an application should
-   be held until every machine passes.
-3. **Escrow.** Named above and on the terms page. It needs an answer from Sagora and Monime before
-   launch, not from the software.
-4. **The cancellation scale.** Still decided case by case. A fixed scale would be fairer and needs
-   agreeing; the terms page says so plainly rather than inventing one.
-5. **Mobile money payouts need a network field** on payout details. Small change, your call on
-   wording — Orange Money and Africell, or the full list Monime supports.
+### Confirmed by Karim, 29 November 2026
+
+1. **Readiness versus ownership — keep the split.** A service can be *offered* when a provider owns
+   the machines for it; it can be *quoted* only once Sagora has approved those machines and the
+   pairing is recorded. They had to be separated: during setup nothing is approved yet, so the
+   stricter rule would have meant no provider could ever finish applying.
+2. **A rejected machine does not hold up the application.** The business can be approved while one
+   of its machines is sent back; the provider corrects that machine and resends it on its own.
+3. **Mobile money networks are Orange Money and Afrimoney**, the two Monime can address. Built.
+
+### Still open, and not software questions
+
+4. **Escrow.** Sagora records what has been received against each job and releases it on the stated
+   rules. Where the balance sits in between, and under whose protection, is an arrangement between
+   Sagora and its payment provider. It needs an answer before launch. The terms page names it as
+   outstanding rather than claiming something the software cannot assert.
+5. **The cancellation scale after a deposit.** Decided case by case today. A fixed scale — what is
+   returned at what notice, and what a provider keeps once they have travelled — would be fairer to
+   both sides and needs agreeing. The terms page says so plainly rather than inventing one.
