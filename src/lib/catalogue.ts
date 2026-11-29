@@ -119,53 +119,60 @@ export const inFieldOrder = (ids: readonly string[]): string[] =>
  * the original six keep their ids so nothing already registered changes meaning.
  */
 export const KINDS = [
-  // Power units.
-  { id: "tractor", label: "Tractor", power: true },
-  { id: "power_tiller", label: "Power tiller", power: true },
-  { id: "combine", label: "Combine harvester", power: true },
-  { id: "harvester", label: "Harvester", power: true },
+  // Machines: they have an engine and move themselves. `mounts` is empty — nothing hangs off a
+  // machine except the implements that name it.
+  { id: "tractor", label: "Tractor", power: true, mounts: [] },
+  { id: "power_tiller", label: "Power tiller", power: true, mounts: [] },
+  { id: "combine", label: "Combine harvester", power: true, mounts: [] },
+  { id: "harvester", label: "Harvester", power: true, mounts: [] },
 
   // Land preparation.
-  { id: "plough", label: "Plough", power: false },
-  { id: "harrow", label: "Harrow", power: false },
-  { id: "cultivator", label: "Tine cultivator", power: false },
-  { id: "rotavator", label: "Rotary tiller or rotavator", power: false },
-  { id: "subsoiler", label: "Subsoiler or ripper", power: false },
-  { id: "ridger", label: "Ridger", power: false },
-  { id: "leveller", label: "Levelling board or blade", power: false },
-  { id: "hydrotiller", label: "Floating hydrotiller", power: false },
+  { id: "plough", label: "Plough", power: false, mounts: ["tractor", "power_tiller"] },
+  { id: "harrow", label: "Harrow", power: false, mounts: ["tractor"] },
+  { id: "cultivator", label: "Tine cultivator", power: false, mounts: ["tractor"] },
+  { id: "rotavator", label: "Rotary tiller or rotavator", power: false, mounts: ["tractor", "power_tiller"] },
+  { id: "subsoiler", label: "Subsoiler or ripper", power: false, mounts: ["tractor"] },
+  { id: "ridger", label: "Ridger", power: false, mounts: ["tractor", "power_tiller"] },
+  { id: "leveller", label: "Levelling board or blade", power: false, mounts: ["tractor"] },
+  { id: "hydrotiller", label: "Floating hydrotiller", power: false, mounts: [] },
+  // Wetland rice: the wheels that stop a machine sinking, and the blade that stirs the mud.
+  { id: "puddler", label: "Puddler or cage wheels", power: false, mounts: ["tractor", "power_tiller"] },
 
   // Seeding and planting.
-  { id: "seed_drill", label: "Seed drill", power: false },
-  { id: "planter", label: "Row planter", power: false },
-  { id: "rice_seeder", label: "Rice seeder", power: false },
-  { id: "transplanter", label: "Rice transplanter", power: false },
+  { id: "seed_drill", label: "Seed drill", power: false, mounts: ["tractor", "power_tiller"] },
+  { id: "planter", label: "Row planter", power: false, mounts: ["tractor"] },
+  { id: "rice_seeder", label: "Rice seeder", power: false, mounts: [] },
+  { id: "transplanter", label: "Rice transplanter", power: false, mounts: [] },
 
   // Crop care.
-  { id: "spreader", label: "Fertiliser spreader", power: false },
-  { id: "sprayer", label: "Boom sprayer", power: false },
-  { id: "slasher", label: "Rotary slasher or cutter", power: false },
+  { id: "spreader", label: "Fertiliser spreader", power: false, mounts: ["tractor"] },
+  { id: "sprayer", label: "Boom sprayer", power: false, mounts: ["tractor"] },
+  { id: "slasher", label: "Rotary slasher or cutter", power: false, mounts: ["tractor"] },
+  { id: "weeder", label: "Inter-row weeder", power: false, mounts: ["tractor", "power_tiller"] },
 
   // Harvest and after.
-  { id: "reaper", label: "Reaper", power: false },
-  { id: "thresher", label: "Thresher", power: false },
-  { id: "sheller", label: "Maize sheller", power: false },
-  { id: "grain_cleaner", label: "Grain cleaner", power: false },
-  { id: "baler", label: "Baler", power: false },
+  { id: "reaper", label: "Reaper", power: false, mounts: ["tractor", "power_tiller"] },
+  { id: "thresher", label: "Thresher", power: false, mounts: ["tractor"] },
+  { id: "sheller", label: "Maize sheller", power: false, mounts: ["tractor"] },
+  { id: "grain_cleaner", label: "Grain cleaner", power: false, mounts: [] },
+  { id: "baler", label: "Baler", power: false, mounts: ["tractor"] },
 
   // Moving things.
-  { id: "trailer", label: "Trailer", power: false },
-  { id: "loader", label: "Loader and bucket", power: false },
-  { id: "auger", label: "Post hole digger or auger", power: false },
+  { id: "trailer", label: "Trailer", power: false, mounts: ["tractor", "power_tiller"] },
+  { id: "loader", label: "Loader and bucket", power: false, mounts: ["tractor"] },
+  { id: "auger", label: "Post hole digger or auger", power: false, mounts: ["tractor"] },
 
   // The original catch-all, kept so existing rows still resolve.
-  { id: "machine", label: "Machine", power: true },
-  { id: "other", label: "Other attachment", power: false },
+  { id: "machine", label: "Machine", power: true, mounts: [] },
+  { id: "other", label: "Other attachment", power: false, mounts: ["tractor", "power_tiller"] },
 ] as const;
 
 export type Kind = (typeof KINDS)[number]["id"];
 export const kindLabelOf = (id: string) => KINDS.find((k) => k.id === id)?.label ?? id;
 export const isPowerUnit = (id: string) => KINDS.some((k) => k.id === id && k.power);
+/** Whether this implement can be hitched to this machine at all. */
+export const mountsOn = (implement: string, machine: string) =>
+  (KINDS.find((k) => k.id === implement)?.mounts as readonly string[] | undefined)?.includes(machine) ?? false;
 
 /* ------------------------------------------------------------------ what a job takes */
 
@@ -340,14 +347,114 @@ export const article = (noun: string) => `${/^[aeiou]/i.test(noun) ? "an" : "a"}
  * A kind with no entry here simply has no variants to choose from, and the form does not ask.
  */
 export const VARIANTS: Record<string, readonly string[]> = {
-  plough: ["2-disc plough", "3-disc plough", "4-disc plough"],
-  harrow: ["14-disc harrow", "16-disc harrow"],
+  // Machines. A tractor is told apart by its drive, a harvester by what it does in one pass, a
+  // transplanter by whether it is walked behind or ridden and how many rows it sets.
+  tractor: ["Two-wheel drive (2WD)", "Four-wheel drive (4WD)", "Crawler (tracked)"],
+  power_tiller: ["Under 10 hp", "10 to 14 hp", "15 hp and above"],
+  combine: ["Tracked rice combine harvester", "Wheeled combine harvester", "Mini combine harvester", "FM World combine harvester"],
+  reaper: ["Vertical conveyor reaper", "Reaper-binder", "Tractor-mounted reaper"],
+  transplanter: ["Walk-behind, 4 rows", "Walk-behind, 6 rows", "Riding, 6 rows", "Riding, 8 rows", "Hand-pushed (no engine)"],
+  rice_seeder: ["Drum seeder, hand pulled", "Powered seeder"],
+  harvester: ["Type not listed"],
+  thresher: ["Axial-flow thresher", "Drum thresher", "Multi-crop thresher", "Pedal (treadle) thresher"],
+  sheller: ["Engine driven", "Hand cranked"],
+  grain_cleaner: ["Winnower", "Destoner"],
+
+  // Implements. Karim's sizes of 28 November 2026 are kept word for word, so no machine already
+  // registered loses the size it was entered with.
+  plough: ["2-disc plough", "3-disc plough", "4-disc plough", "Mouldboard plough"],
+  harrow: ["14-disc harrow", "16-disc harrow", "Tine or spring harrow"],
   trailer: ["3 tons", "5 tons", "8–10 tons", "15 tons"],
   // Karim lists the blade twice, by where it hangs. Both are the levelling blade the catalogue
   // already knows; which end it goes on is the thing worth recording.
-  leveller: ["Front blade", "Multipurpose rear blade"],
-  combine: ["FM World combine harvester", "Other combine harvester"],
+  leveller: ["Front blade", "Multipurpose rear blade", "Land plane or laser leveller"],
 };
+
+/* ------------------------------------------------------- machines, and their types */
+
+/**
+ * What a provider is asked first: which machine this is.
+ *
+ * Karim, 29 Nov 2026: "tractors, harvesters are like the machines, so every other thing is an
+ * equipment", and choosing a harvester is what should bring up the types of harvester. The
+ * register already knew the difference — `power` has always said which kinds have an engine —
+ * but the form offered all thirty-one in one list, so a plough sat beside a combine as though
+ * they were the same sort of thing to own.
+ *
+ * A family is a question, not a stored value. What is stored is still the `kind`, so every
+ * service rule, pairing and registered machine keeps the meaning it had. A harvester's types
+ * resolve to the kinds `combine` and `reaper`, which is what decides whether it can do a job on
+ * its own — a combine cuts, threshes and cleans in one pass, a reaper only cuts.
+ *
+ * Classification follows the agricultural-engineering convention: machines are separated by
+ * what carries them (self-propelled, walked behind, tractor-mounted) and what they do in one
+ * pass. Sierra Leone's own fleet decided what is worth listing — the ministry's handovers are
+ * tractors, power tillers, reapers, rice threshers, destoners and rice mills, and the rice
+ * combines in the country are tracked machines.
+ */
+export const MACHINE_FAMILIES = [
+  { id: "tractor", label: "Tractor", kinds: ["tractor"] },
+  { id: "power_tiller", label: "Power tiller (walking tractor)", kinds: ["power_tiller"] },
+  { id: "harvester", label: "Harvester", kinds: ["combine", "reaper", "harvester"] },
+  { id: "transplanter", label: "Rice transplanter", kinds: ["transplanter"] },
+  { id: "seeder", label: "Rice seeder", kinds: ["rice_seeder"] },
+  { id: "thresher", label: "Thresher or sheller", kinds: ["thresher", "sheller"] },
+  { id: "grain_cleaner", label: "Grain cleaner or destoner", kinds: ["grain_cleaner"] },
+  { id: "hydrotiller", label: "Floating hydrotiller", kinds: ["hydrotiller"] },
+  { id: "implement", label: "Implement or attachment (no engine of its own)", kinds: [] },
+  // The two catch-alls the register has always had. Kept reachable so a machine registered
+  // before this list existed can still be opened and edited.
+  { id: "other", label: "Something else", kinds: ["machine", "other"] },
+] as const;
+
+export type MachineFamily = (typeof MACHINE_FAMILIES)[number]["id"];
+
+/**
+ * Everything with no engine that goes on the back of something: the implement family's types.
+ *
+ * Minus anything a machine family already claims. A reaper and a thresher are both — a reaper
+ * can be walked behind or hung off a tractor, a thresher can have its own engine or be driven
+ * off a power take-off — and which one it is, is its *type*. Listing them in two places would
+ * be two ways to register the same machine.
+ */
+const CLAIMED = new Set(MACHINE_FAMILIES.flatMap((f) => f.kinds as readonly string[]));
+const IMPLEMENT_KINDS = KINDS
+  .filter((k) => !k.power && k.mounts.length > 0 && !CLAIMED.has(k.id))
+  .map((k) => k.id as string);
+
+export const kindsInFamily = (family: string): readonly string[] =>
+  family === "implement" ? IMPLEMENT_KINDS
+    : MACHINE_FAMILIES.find((f) => f.id === family)?.kinds ?? [];
+
+/** Which family a kind belongs to, so editing a machine opens on the right one. */
+export function familyOf(kind: string): string {
+  const named = MACHINE_FAMILIES.find((f) => (f.kinds as readonly string[]).includes(kind));
+  if (named) return named.id;
+  return IMPLEMENT_KINDS.includes(kind) ? "implement" : "";
+}
+
+export type MachineType = { kind: string; variant: string; label: string };
+
+/**
+ * The second question: which type of that machine.
+ *
+ * One option per kind-and-size pair the family covers, so "Combine harvester" and "Reaper-binder"
+ * are two answers to one question rather than two separate things to own. A kind with no sizes
+ * contributes one option under its own name.
+ */
+export function typesFor(family: string): MachineType[] {
+  return kindsInFamily(family).flatMap((kind) => {
+    const sizes = variantsFor(kind);
+    if (!sizes.length) return [{ kind, variant: "", label: kindLabelOf(kind) }];
+    // A size that already says what it is on is left alone — "3-disc plough" needs no help. One
+    // that does not is given the kind's name, or a trailer would be offered as "3 tons".
+    const name = kindLabelOf(kind);
+    const says = (variant: string) => variant.toLowerCase().includes(name.toLowerCase().split(" or ")[0]);
+    return sizes.map((variant) => ({
+      kind, variant, label: says(variant) ? variant : `${name} — ${variant}`,
+    }));
+  });
+}
 
 export const variantsFor = (kind: string): readonly string[] => VARIANTS[kind] ?? [];
 
@@ -376,15 +483,16 @@ export function attachmentKindsFor(kind: string): string[] {
  */
 export function attachmentGroupsFor(kind: string): { label: string; kinds: string[] }[] {
   if (!isPowerUnit(kind)) return [];
-  // A self-contained harvester pulls nothing: every service it can do, it does alone.
-  const carries = SERVICES.some((s) => canPower(s.id, kind) && !isSelfContainedFor(s.id, kind));
-  if (!carries) return [];
+  // Which implements fit is a question about the machine, not about Sagora's price list. A
+  // tractor takes a disc harrow and a boom sprayer; a power tiller takes neither, and takes cage
+  // wheels and an inter-row weeder, which no tractor list would have offered. A combine takes
+  // nothing at all: it is the whole machine.
+  const fits = KINDS.filter((k) => mountsOn(k.id, kind));
+  if (!fits.length) return [];
 
   const live = new Set(activeServices().flatMap((s) => implementKindsFor(s.id)));
-  const all = new Set(SERVICES.flatMap((s) => implementKindsFor(s.id)));
-  const implement = (k: (typeof KINDS)[number]) => !k.power && all.has(k.id);
   return [
-    { label: "For the work Sagora sells today", kinds: KINDS.filter((k) => implement(k) && live.has(k.id)).map((k) => k.id) },
-    { label: "Other implements", kinds: KINDS.filter((k) => implement(k) && !live.has(k.id)).map((k) => k.id) },
+    { label: "For the work Sagora sells today", kinds: fits.filter((k) => live.has(k.id)).map((k) => k.id) },
+    { label: "Other implements", kinds: fits.filter((k) => !live.has(k.id)).map((k) => k.id) },
   ].filter((g) => g.kinds.length > 0);
 }

@@ -25,9 +25,9 @@ type Option = { id: string; label: string };
  * HTML. The modal is fixed to the viewport anyway, so where it sits in the tree changes nothing
  * anybody sees.
  */
-export function MachinesStep({ machines, kinds, services, availability, serialStates, submissionKey }: {
+export function MachinesStep({ machines, services, availability, serialStates, submissionKey }: {
   machines: { id: string; name: string; kindLabel: string; variant: string }[];
-  kinds: Option[]; services: Option[]; availability: Option[]; serialStates: Option[];
+  services: Option[]; availability: Option[]; serialStates: Option[];
   submissionKey: string;
 }) {
   const [adding, setAdding] = useState(false);
@@ -63,7 +63,6 @@ export function MachinesStep({ machines, kinds, services, availability, serialSt
         ? createPortal(
             <AssetModal
               asset={null}
-              kinds={kinds}
               services={services}
               availability={availability}
               serialStates={serialStates}

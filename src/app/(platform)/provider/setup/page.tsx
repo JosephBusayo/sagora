@@ -14,7 +14,6 @@ import { randomUUID } from "node:crypto";
 import { AVAILABILITY, SERIAL_STATES, listAssets, kindLabel } from "@/lib/equipment";
 import { offerableServices } from "@/lib/pairing";
 import { MachinesStep } from "@/components/setup/MachinesStep";
-import { KINDS } from "@/lib/catalogue";
 
 export const metadata: Metadata = { title: "Set up your business" };
 
@@ -102,7 +101,6 @@ export default async function Page() {
             machines={
               <MachinesStep
                 machines={assets.map((a) => ({ id: a.id, name: a.name, kindLabel: kindLabel(a.kind), variant: a.variant }))}
-                kinds={KINDS.map((k) => ({ ...k }))}
                 services={SERVICES.map((x) => ({ id: x.id, label: x.label }))}
                 availability={AVAILABILITY.map((a) => ({ ...a }))}
                 serialStates={SERIAL_STATES.map((x) => ({ ...x }))}

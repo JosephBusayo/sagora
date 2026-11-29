@@ -8,7 +8,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Field } from "@/components/auth/Field";
 import { specsFor } from "@/lib/specs";
-import { attachmentGroupsFor, kindLabelOf, variantsFor } from "@/lib/catalogue";
+import { MACHINE_FAMILIES, attachmentGroupsFor, familyOf, kindLabelOf, typesFor } from "@/lib/catalogue";
 import { saveAsset } from "@/app/(platform)/provider/(app)/equipment/actions";
 import type { FormState } from "@/lib/auth-flows";
 import type { AssetView } from "./EquipmentList";
@@ -60,8 +60,8 @@ function Chips({ name, legend, options, checked, type, error }: {
  * one form: the steps only show and hide fields, so nothing typed is lost moving between them,
  * and the server checks everything once at the end.
  */
-export function AssetModal({ asset, kinds, services, availability, serialStates, submissionKey, onClose }: {
-  asset: AssetView | null; kinds: Option[]; services: Option[]; availability: Option[];
+export function AssetModal({ asset, services, availability, serialStates, submissionKey, onClose }: {
+  asset: AssetView | null; services: Option[]; availability: Option[];
   /** Passed in rather than imported: lib/equipment is server-only and this is a client component. */
   serialStates: Option[];
   /**
@@ -77,12 +77,16 @@ export function AssetModal({ asset, kinds, services, availability, serialStates,
   onClose: () => void;
 }) {
   const [state, action] = useActionState(useSafely(saveAsset), {} as FormState);
-  // Which specifications to ask for depends on the kind, so the form follows the select.
+  // Two questions, not one list of thirty-one things (Karim, 29 Nov 2026). First which machine
+  // this is, then which type of that machine — and the type is what decides the kind underneath,
+  // so a combine and a reaper are two answers about a harvester rather than two separate things
+  // to own. Which specifications to ask for, and what can be hitched to it, both follow the kind.
+  const [family, setFamily] = useState(asset ? familyOf(asset.kind) : "");
   const [kind, setKind] = useState(asset?.kind ?? "");
-  // The size within that kind, and what the machine can be fitted with: both follow the kind,
-  // so both are read from the catalogue every time it changes (Karim's list, 28 Nov 2026).
   const [variant, setVariant] = useState(asset?.variant ?? "");
-  const variants = variantsFor(kind);
+  const types = typesFor(family);
+  // One value for the pair, because a type is a kind and a size together.
+  const typeValue = kind ? `${kind}|${variant}` : "";
   const attachmentGroups = attachmentGroupsFor(kind);
   const fitted = new Set(asset?.attachments ?? []);
   // Lease fields only exist on a leased machine, and the handover says Owned or Leased has no
@@ -161,33 +165,43 @@ export function AssetModal({ asset, kinds, services, availability, serialStates,
           {asset ? <input type="hidden" name="notes" value={asset.notes} /> : null}
 
           <div className="form-step" hidden={!shown(0)}>
-            <div className={`field${e.kind ? " field--invalid" : ""}`}>
-              <label className="field__label" htmlFor="a-kind">Machine type</label>
+            <div className="field">
+              <label className="field__label" htmlFor="a-family">What machine is it?</label>
               <div className="field__box">
-                <select id="a-kind" name="kind" className="field__input" value={kind}
-                  onChange={(ev) => { setKind(ev.target.value); setVariant(""); }}>
-                  <option value="">Select machine type</option>
-                  {kinds.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+                <select id="a-family" className="field__input" value={family}
+                  onChange={(ev) => { setFamily(ev.target.value); setKind(""); setVariant(""); }}>
+                  <option value="">Select a machine</option>
+                  {MACHINE_FAMILIES.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
                 </select>
               </div>
-              {e.kind ? <p className="field__error">{e.kind}</p> : null}
             </div>
 
-            {/* The size or model within that type: a 3-disc plough, a 5-ton trailer. Karim's list
-                of 28 Nov 2026. Only shown for the types that come in sizes. */}
-            {variants.length > 0 ? (
-              <div className={`field${e.variant ? " field--invalid" : ""}`}>
-                <label className="field__label" htmlFor="a-variant">Which one</label>
+            {/* The type within that machine: a tracked combine, a reaper-binder, a 3-disc plough.
+                It carries the kind and the size together, because one decides the other. */}
+            {family ? (
+              <div className={`field${e.kind || e.variant ? " field--invalid" : ""}`}>
+                <label className="field__label" htmlFor="a-type">
+                  {family === "implement" ? "Which implement is it?" : "Which type?"}
+                </label>
                 <div className="field__box">
-                  <select id="a-variant" name="variant" className="field__input" value={variant}
-                    onChange={(ev) => setVariant(ev.target.value)}>
+                  <select id="a-type" className="field__input" value={typeValue}
+                    onChange={(ev) => {
+                      const [k, ...rest] = ev.target.value.split("|");
+                      setKind(k);
+                      setVariant(rest.join("|"));
+                    }}>
                     <option value="">Select</option>
-                    {variants.map((x) => <option key={x} value={x}>{x}</option>)}
+                    {types.map((t) => <option key={`${t.kind}|${t.variant}`} value={`${t.kind}|${t.variant}`}>{t.label}</option>)}
                   </select>
                 </div>
+                {e.kind ? <p className="field__error">{e.kind}</p> : null}
                 {e.variant ? <p className="field__error">{e.variant}</p> : null}
               </div>
             ) : null}
+            {/* What is actually sent and stored: unchanged, so every service rule, pairing and
+                machine already on the register keeps the meaning it had. */}
+            <input type="hidden" name="kind" value={kind} />
+            <input type="hidden" name="variant" value={variant} />
             <Field name="brand" label="Brand" placeholder="eg: CAT" defaultValue={val("brand", legacyBrand)} error={e.brand} />
             <Field name="model" label="Model" placeholder="eg: 5075E" defaultValue={val("model", asset?.model ?? "")} error={e.model} />
             <Field name="year" label="Year (optional)" placeholder="eg: 2022" inputMode="numeric" required={false} defaultValue={val("year", asset?.year ?? "")} error={e.year} />

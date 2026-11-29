@@ -850,10 +850,10 @@ function DeleteModal({ a, onClose }: { a: AssetView; onClose: () => void }) {
 }
 
 export function EquipmentList({
-  assets, kinds, services, availability, serialStates, conditions, readiness, verdicts,
+  assets, services, availability, serialStates, conditions, readiness, verdicts,
   pairableServices, otherProviders, submissionKey, canEdit,
 }: {
-  assets: AssetView[]; kinds: Option[]; services: Option[]; availability: Option[];
+  assets: AssetView[]; services: Option[]; availability: Option[];
   serialStates: Option[];
   /** The four condition states, for the filter. Passed in because lib/equipment is server-only. */
   conditions: Option[];
@@ -1011,7 +1011,7 @@ export function EquipmentList({
           onEdit={() => setEditing(open)} onFault={() => setFaulting(open)} onDelete={() => setDeleting(open)} />
       ) : null}
       {editing ? (
-        <AssetModal asset={editing === "new" ? null : editing} kinds={kinds} services={services} availability={availability}
+        <AssetModal asset={editing === "new" ? null : editing} services={services} availability={availability}
           serialStates={serialStates} submissionKey={submissionKey} onClose={() => setEditing(null)} />
       ) : null}
       {faulting ? <FaultModal asset={faulting} onClose={() => setFaulting(null)} /> : null}

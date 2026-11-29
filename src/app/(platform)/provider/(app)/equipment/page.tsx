@@ -4,7 +4,7 @@ import { requireWorkspace } from "@/lib/guard";
 import { Shell, PageHead } from "@/components/app/Shell";
 import { SERVICES } from "@/lib/business";
 import {
-  AVAILABILITY, CONDITIONS, KINDS, MAX_GALLERY_PHOTOS, SERIAL_STATES, conditionLabel, kindLabel, limitedUseNote,
+  AVAILABILITY, CONDITIONS, MAX_GALLERY_PHOTOS, SERIAL_STATES, conditionLabel, kindLabel, limitedUseNote,
   listAssets, listPhotos, locationAgeDays, unavailableReason,
 } from "@/lib/equipment";
 import { describeSpecs } from "@/lib/specs";
@@ -134,7 +134,6 @@ export default async function Page() {
       />
       <EquipmentList
         assets={assets}
-        kinds={KINDS.map((k) => ({ ...k }))}
         services={SERVICES.map((s) => ({ ...s }))}
         availability={AVAILABILITY.map((a) => ({ ...a }))}
         serialStates={SERIAL_STATES.map((x) => ({ ...x }))}
