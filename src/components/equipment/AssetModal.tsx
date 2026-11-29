@@ -20,11 +20,21 @@ type Option = { id: string; label: string };
 
 /** Which step of Add machine each field is on, so a server error opens the right one. */
 const STEP_OF: Record<string, number> = {
-  kind: 0, brand: 0, model: 0, year: 0, identifier: 0, serialStatus: 0, assetRef: 0,
-  lessor: 0, leaseFrom: 0, leaseTo: 0,
-  horsepower: 1, implements: 1, services: 1, location: 1, custodian: 1, specs: 1,
-  availability: 2, photo: 2, condition: 2, conditionNote: 2,
+  kind: 0, variant: 0, brand: 0, model: 0, year: 0, identifier: 0, serialStatus: 0, assetRef: 0,
+  ownership: 0, notes: 0, lessor: 0, leaseFrom: 0, leaseTo: 0, leaseNotes: 0,
+  horsepower: 1, implements: 1, services: 1, attachments: 1, location: 1, custodian: 1,
+  availability: 2, photo: 2, photo2: 2, condition: 2, conditionNote: 2,
 };
+
+/**
+ * Where a refused field lives.
+ *
+ * The specifications are named for the spec they carry — `spec_power`, `spec_hitch` — so a map
+ * of fixed names could never match them. It did not: a machine refused for a missing horsepower
+ * came back to a form that said nothing, because the reason was rendered on a step that was
+ * hidden. They are all on step two.
+ */
+const stepOf = (field: string) => (field.startsWith("spec_") ? 1 : STEP_OF[field]);
 
 function Submit({ label }: { label: string }) {
   const { pending } = useFormStatus();
@@ -99,7 +109,7 @@ export function AssetModal({ asset, services, availability, serialStates, submis
   const done = Boolean(state.notice);
   const editing = Boolean(asset);
   const e = state.fieldErrors ?? {};
-  const steps = useSteps({ count: 3, fieldStep: STEP_OF, fieldErrors: e, single: editing });
+  const steps = useSteps({ count: 3, fieldStep: stepOf, fieldErrors: e, single: editing });
   const { step, stepError } = steps;
   const v = state.values ?? {};
   const val = (k: string, fallback = "") => v[k] ?? fallback;

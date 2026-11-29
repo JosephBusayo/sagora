@@ -173,6 +173,10 @@ export async function saveAsset(_prev: FormState, fd: FormData): Promise<FormSta
   const second = sentSecond ? parsePhoto(sentSecond) : null;
   if (second) await addGalleryPhoto(business.id, user.id, savedId, second);
   revalidatePath("/provider/equipment");
+  // Setup asks for a machine before it will take the application, and it lists what has been
+  // added so far. Without this that list is a cached page: the machine is saved, the window
+  // closes, and the provider is told they still have none.
+  revalidatePath("/provider/setup");
   return { notice: id ? "Equipment updated." : `${input.name} added to your equipment.` };
 }
 

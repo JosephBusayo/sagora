@@ -22,8 +22,11 @@ import { useEffect, useState } from "react";
  */
 export function useSteps({ count, fieldStep, fieldErrors, single = false }: {
   count: number;
-  /** Which step each field name sits on, so a server error can open the right one. */
-  fieldStep?: Record<string, number>;
+  /**
+   * Which step each field name sits on, so a server error can open the right one. A function
+   * where a map is not enough — a form whose fields are named by a prefix, say.
+   */
+  fieldStep?: Record<string, number> | ((field: string) => number | undefined);
   fieldErrors?: Record<string, string>;
   /** True for an edit screen, where everything is on one page and there are no steps at all. */
   single?: boolean;
@@ -32,17 +35,28 @@ export function useSteps({ count, fieldStep, fieldErrors, single = false }: {
   const [stepError, setStepError] = useState("");
 
   const bad = fieldErrors ?? {};
-  const firstBad = fieldStep
-    ? Object.keys(bad).map((k) => fieldStep[k]).filter((n) => n !== undefined).sort((a, b) => a - b)[0]
-    : undefined;
+  const resolve = (k: string) => (typeof fieldStep === "function" ? fieldStep(k) : fieldStep?.[k]);
+  const placed = Object.keys(bad).map(resolve).filter((n) => n !== undefined).sort((a, b) => a - b);
+  const firstBad = placed[0];
   useEffect(() => {
     if (firstBad !== undefined) setStep(firstBad); // eslint-disable-line react-hooks/set-state-in-effect
   }, [firstBad]);
 
+  /**
+   * A refusal nobody can see is the worst thing this hook can do, and it did it: a field missing
+   * from the map placed on no step, so the form sat where it was with the reason rendered inside
+   * a step that was hidden. Add machine refused three missing specifications in total silence —
+   * the provider pressed the button, waited, and got the same form back.
+   *
+   * So when nothing can be placed, the reason is said where they are standing. The map should
+   * still be complete; this is what happens when it is not.
+   */
+  const stray = firstBad === undefined ? Object.values(bad)[0] ?? "" : "";
+
   return {
     step,
     setStep,
-    stepError,
+    stepError: stepError || stray,
     last: step === count - 1,
     first: step === 0,
     /** Whether step `n` is on screen. On an edit screen every step is. */
