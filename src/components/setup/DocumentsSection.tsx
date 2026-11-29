@@ -1,17 +1,23 @@
 "use client";
 
-import { useActionState, useRef, useState } from "react";
+import { startTransition, useActionState, useRef, useState, useTransition } from "react";
 import { useSafely } from "@/components/app/safely";
 import { FormNotice } from "@/components/app/FormNotice";
-import { PendingButton } from "@/components/app/PendingButton";
+import { askToConfirm } from "@/components/app/confirm";
 import { removeDocumentAction, uploadDocumentAction } from "@/app/(platform)/provider/setup/actions";
 import type { FormState } from "@/app/(platform)/provider/actions";
 
 type Doc = { id: string; kind: string; kindLabel: string; fileName: string };
 
+/**
+ * Registration first, because it is the one Sagora has to have. The others follow it.
+ *
+ * Karim, 28 Nov 2026: the business registration document is compulsory; ID and anything else are
+ * optional. The order here says so before the validation has to.
+ */
 const KINDS = [
-  { id: "id", label: "ID of the person in charge" },
   { id: "registration", label: "Business registration" },
+  { id: "id", label: "ID of the person in charge" },
   { id: "other", label: "Other supporting document" },
 ];
 
@@ -39,16 +45,21 @@ async function prepare(file: File): Promise<string> {
 }
 
 /**
- * ID and registration papers for the review (UC02). Each file is saved on its own as soon as it
- * is chosen, so a dropped connection loses one upload, never the whole application.
+ * Registration papers for the review (UC02). Each file is saved on its own as soon as it is
+ * chosen, so a dropped connection loses one upload, never the whole application.
+ *
+ * It has no `<form>` of its own any more. It now sits inside the setup form's first step, and a
+ * form inside a form is not valid HTML — so the upload calls its action directly with a FormData
+ * it builds, and the remove button calls its action in a transition. Behaviour is unchanged;
+ * what changed is that documents are now part of the step that asks for them, instead of a
+ * separate block above the whole thing.
  */
 export function DocumentsSection({ docs }: { docs: Doc[] }) {
-  const [state, action] = useActionState(useSafely(uploadDocumentAction), {} as FormState);
+  const [state, action, uploading] = useActionState(useSafely(uploadDocumentAction), {} as FormState);
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
-  const form = useRef<HTMLFormElement>(null);
-  const fileField = useRef<HTMLInputElement>(null);
-  const nameField = useRef<HTMLInputElement>(null);
+  const [removing, startRemoving] = useTransition();
+  const kindField = useRef<HTMLSelectElement>(null);
 
   async function choose(file: File | undefined) {
     setProblem("");
@@ -63,9 +74,14 @@ export function DocumentsSection({ docs }: { docs: Doc[] }) {
     }
     setBusy(true);
     try {
-      fileField.current!.value = await prepare(file);
-      nameField.current!.value = file.name;
-      form.current!.requestSubmit();
+      const fd = new FormData();
+      fd.set("kind", kindField.current?.value ?? "registration");
+      fd.set("file", await prepare(file));
+      fd.set("fileName", file.name);
+      // Inside a transition, which is how React wants an action-state dispatch called outside a
+      // form. Without it the upload still works but `uploading` never flips, so the button never
+      // says "Uploading…" — on mobile data that is the whole of the feedback.
+      startTransition(() => action(fd));
     } catch {
       setProblem("That file could not be read. Try another one.");
     } finally {
@@ -73,47 +89,58 @@ export function DocumentsSection({ docs }: { docs: Doc[] }) {
     }
   }
 
+  function remove(id: string) {
+    void askToConfirm("Remove this document?", "Remove").then((yes) => {
+      if (!yes) return;
+      const fd = new FormData();
+      fd.set("id", id);
+      startRemoving(() => removeDocumentAction(fd));
+    });
+  }
+
+  const has = (kind: string) => docs.some((d) => d.kind === kind);
+
   return (
     <section className="setup__docs" aria-labelledby="docs-title">
       <h2 id="docs-title">Documents</h2>
       <p className="field__helper">
-        Sagora needs the ID of the person in charge. A registered company also needs its registration certificate.
-        If you are an individual owner or a group without a certificate, add what you have and Sagora will tell you what else it accepts.
-        Only Sagora&rsquo;s reviewers can see these.
+        Sagora needs your business registration document before it can review your application.
+        An ID for the person in charge, and anything else that supports it, help but are not
+        required. Only Sagora&rsquo;s reviewers can see these.
+      </p>
+      <p className={`field__helper${has("registration") ? " field__helper--ok" : ""}`}>
+        {has("registration") ? "Business registration added." : "Business registration still needed."}
       </p>
       {docs.length ? (
         <ul className="doc-list">
           {docs.map((d) => (
             <li key={d.id}>
               <a href={`/provider/setup/document/${d.id}`} target="_blank" rel="noopener">{d.kindLabel}: {d.fileName}</a>
-              <form action={removeDocumentAction}>
-                <input type="hidden" name="id" value={d.id} />
-                <PendingButton className="resend__button" confirm="Remove this document?" confirmAction="Remove">Remove</PendingButton>
-              </form>
+              <button type="button" className="resend__button" disabled={removing} onClick={() => remove(d.id)}>
+                Remove
+              </button>
             </li>
           ))}
         </ul>
       ) : null}
-      <form ref={form} action={action} className="form-soft doc-upload">
+      <div className="form-soft doc-upload">
         <div className="field">
           <label className="field__label" htmlFor="doc-kind">What are you adding?</label>
           <div className="field__box">
-            <select id="doc-kind" name="kind" className="field__input" defaultValue="id">
+            <select id="doc-kind" name="docKind" ref={kindField} className="field__input" defaultValue="registration">
               {KINDS.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
             </select>
           </div>
         </div>
         <label className="button button--ghost doc-upload__pick">
-          {busy ? "Uploading…" : "Choose a photo or PDF"}
-          <input type="file" accept="image/*,application/pdf" className="photo-pick__input" disabled={busy}
+          {busy || uploading ? "Uploading…" : "Choose a photo or PDF"}
+          <input type="file" accept="image/*,application/pdf" className="photo-pick__input" disabled={busy || uploading}
             onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ""; }} />
         </label>
-        <input type="hidden" name="file" ref={fileField} />
-        <input type="hidden" name="fileName" ref={nameField} />
         {problem ? <p className="notice notice--error" role="alert">{problem}</p> : null}
         {state.error ? <p className="notice notice--error" role="alert">{state.error}</p> : null}
         <FormNotice state={state} />
-      </form>
+      </div>
     </section>
   );
 }

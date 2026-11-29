@@ -5,12 +5,12 @@ import type { Metadata } from "next";
 import { BUSINESS_TYPES, PRICING_BASES, districtLabel, listForReview, optionLabel, SERVICES } from "@/lib/business";
 import { byDistrict, pendingChanges, type Area } from "@/lib/coverage";
 import { PendingButton } from "@/components/app/PendingButton";
-import { decideAreasAction, reviewEquipmentAction } from "../actions";
-import { describeSpecs } from "@/lib/specs";
+import { decideAreasAction } from "../actions";
 import { equipmentAwaitingReview } from "@/lib/equipment";
 import { documentKindLabel, listDocuments } from "@/lib/business-documents";
 import { requireStaff } from "@/lib/session";
 import { ReviewForm } from "@/components/staff/ReviewForm";
+import { MachineReview } from "@/components/staff/MachineReview";
 
 export const metadata: Metadata = { title: "Provider review" };
 export const dynamic = "force-dynamic";
@@ -27,6 +27,17 @@ export default async function Page() {
   // rather than buried inside each provider's profile: a machine submitted today by a provider
   // approved months ago would otherwise never be looked at.
   const machines = await equipmentAwaitingReview();
+  // Split, not duplicated: a machine belonging to a business waiting for review is shown inside
+  // that application, where the decision about it is actually being made (Part 6.1). Everything
+  // else stays in the queue below, because a machine submitted today by a provider approved
+  // months ago would otherwise never be looked at.
+  const underReview = new Set(items.map((b) => b.id));
+  const withApplication = new Map<string, typeof machines>();
+  const loose = machines.filter((m) => {
+    if (!underReview.has(m.businessId)) return true;
+    withApplication.set(m.businessId, [...(withApplication.get(m.businessId) ?? []), m]);
+    return false;
+  });
   return (
     <StaffShell staff={staff} crumb={{ label: "Provider review", icon: "store" }}>
         <PageHead title="Providers waiting for review" />
@@ -59,62 +70,19 @@ export default async function Page() {
             </ul>
           </section>
         ) : null}
-        {machines.length > 0 ? (
+        {loose.length > 0 ? (
           <section className="staff__item" aria-labelledby="equipment-review">
-            <h2 id="equipment-review">Equipment waiting for approval</h2>
+            <h2 id="equipment-review">Machines waiting for approval</h2>
             <p className="field__helper">
               A provider registered these. They are saved on the provider&rsquo;s own register but cannot be
               put on a farmer&rsquo;s work until somebody here has checked them.
             </p>
             <ul className="asset__faults">
-              {machines.map((m) => (
-                <li key={m.equipmentId} className="coverage-change">
-                  <span className="asset__fault-text">
-                    <strong>{m.businessName}</strong> registered <strong>{m.name}</strong>
-                    <br />
-                    <span className="field__helper">
-                      {[m.variant || m.kindLabel,
-                        m.variant ? m.kindLabel : null,
-                        m.identifier ? `serial ${m.identifier}` : "no serial given",
-                        m.services.length ? `for ${serviceNames(m.services)}` : null,
-                        m.attachments.length ? `takes ${m.attachments.join(", ").toLowerCase()}` : null,
-                        describeSpecs(m.kind, m.specs).map((x) => `${x.label}: ${x.value}`).join(", ") || null,
-                        `submitted ${m.submittedAt.slice(0, 10)}`,
-                      ].filter(Boolean).join(" · ")}
-                    </span>
-                    {/* The photos themselves. A reviewer deciding whether a machine is real has
-                        to look at it, and a line saying "photo attached" is not looking at it. */}
-                    {m.photos.length > 0 ? (
-                      <span className="equipment-review__photos">
-                        {m.photos.map((photo) => (
-                          <a key={photo.id} href={photo.src} target="_blank" rel="noopener">
-                            {/* eslint-disable-next-line @next/next/no-img-element -- served from
-                                our own staff-only route, which the image loader cannot read. */}
-                            <img src={photo.src} alt={`${m.name}, photo`} className="equipment-review__photo" />
-                          </a>
-                        ))}
-                      </span>
-                    ) : <span className="field__helper">No photo was attached.</span>}
-                    {m.notes ? <><br /><span className="field__helper">{m.notes}</span></> : null}
-                  </span>
-                  {/* Rejecting asks for a reason in the same breath: the provider has to be able to
-                      put it right, and "no" on its own sends them to the phone. */}
-                  <form action={reviewEquipmentAction} className="coverage-change__actions equipment-review__form">
-                    <input type="hidden" name="equipmentId" value={m.equipmentId} />
-                    <label className="field__label" htmlFor={`note-${m.equipmentId}`}>Reason, if you are rejecting it</label>
-                    <input id={`note-${m.equipmentId}`} name="note" className="field__input" maxLength={300}
-                      placeholder="eg: the serial in the photo does not match the one typed in" />
-                    <span className="coverage-change__actions">
-                      <PendingButton name="decision" value="reject" className="button button--soft button--inline">Reject</PendingButton>
-                      <PendingButton name="decision" value="approve" className="button button--inline">Approve</PendingButton>
-                    </span>
-                  </form>
-                </li>
-              ))}
+              {loose.map((m) => <MachineReview key={m.equipmentId} machine={m} showBusiness />)}
             </ul>
           </section>
         ) : null}
-        {items.length === 0 && changes.length === 0 && machines.length === 0 ? <div className="table-card"><EmptyState icon="store" title="Nothing is waiting" body="New businesses appear here when they submit for review." /></div> : null}
+        {items.length === 0 && changes.length === 0 && loose.length === 0 ? <div className="table-card"><EmptyState icon="store" title="Nothing is waiting" body="New businesses appear here when they submit for review." /></div> : null}
         {items.map((b) => (
           <section key={b.id} className="staff__item">
             <h2>{b.name}</h2>
@@ -122,7 +90,9 @@ export default async function Page() {
               <dt>Account email</dt><dd>{b.ownerEmail}</dd>
               <dt>Business email</dt><dd>{b.email}</dd>
               <dt>Phone</dt><dd>{b.phone}</dd>
-              <dt>Location</dt><dd>{b.town}, {b.district}</dd>
+              <dt>Office</dt><dd>{[b.officeAddress, b.town, b.district].filter(Boolean).join(", ")}</dd>
+              <dt>Districts they work in</dt>
+              <dd>{b.operatingDistricts.length ? b.operatingDistricts.map(districtLabel).join(", ") : "None chosen"}</dd>
               <dt>Services</dt><dd>{b.services.map((s) => SERVICES.find((x) => x.id === s)?.label ?? s).join(", ")}</dd>
               {b.description ? (<><dt>About</dt><dd>{b.description}</dd></>) : null}
               <dt>Kind of business</dt><dd>{optionLabel(BUSINESS_TYPES, b.businessType)}</dd>
@@ -139,6 +109,23 @@ export default async function Page() {
                 ) : "None"}
               </dd>
             </dl>
+
+            {/* The machines this business submitted with its application, decided here rather
+                than in a separate list: Part 6.1 asks a reviewer to be able to inspect the
+                complete application in one place. Since setup now requires a machine, an
+                application without one is an old draft, and the line below says so plainly. */}
+            <h3 className="setup__step-title">Machines submitted ({(withApplication.get(b.id) ?? []).length})</h3>
+            {(withApplication.get(b.id) ?? []).length > 0 ? (
+              <ul className="asset__faults">
+                {(withApplication.get(b.id) ?? []).map((m) => <MachineReview key={m.equipmentId} machine={m} />)}
+              </ul>
+            ) : (
+              <p className="field__helper">
+                No machine is waiting for approval from this business. Anything they registered has
+                already been decided, or they applied before a machine was required.
+              </p>
+            )}
+
             <ReviewForm id={b.id} />
           </section>
         ))}

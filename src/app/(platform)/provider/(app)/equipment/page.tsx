@@ -28,9 +28,13 @@ export default async function Page() {
   const readiness = await readinessFor(business.id, SERVICES.map((x) => x.id));
   const pairings = await pairingsFor(business.id);
   // Who a machine could be lent to. Approved businesses only, and never this one.
+  // Copied field by field, like every other list handed to the client below: a driver row is
+  // not a plain object, and React refuses to serialise one across the server boundary. The page
+  // only broke once a second approved business existed, so the query had looked fine until now.
   const otherProviders = (await db.all(
     `SELECT id, name, district FROM provider_business WHERE status='approved' AND id <> ? ORDER BY name`,
-    business.id) as { id: string; name: string; district: string }[]);
+    business.id) as { id: string; name: string; district: string }[])
+    .map((p) => ({ id: p.id, name: p.name, district: p.district }));
   const assets: AssetView[] = await Promise.all((await listAssets(business.id)).map(async (a) => {
     const gallery = await listPhotos(business.id, a.id);
     return {

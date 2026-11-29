@@ -237,6 +237,55 @@ function readinessOf(service: string, assets: readonly Asset[], pairings: readon
  *  - `pairing` — the kit is right but nobody has confirmed those two particular machines go
  *    together. The only one gated behind `pairing_enforced`.
  */
+/** A service a business owns the machines for, or the reason it does not. */
+export type Offerable = { service: string; serviceLabel: string; ready: boolean; summary: string };
+
+/**
+ * Which services a business can put on its profile, judged only on what it owns.
+ *
+ * Deliberately a weaker question than {@link readinessFor}, and the difference matters.
+ * Readiness asks whether this business could quote for this work **today**: the machines must be
+ * approved by Sagora, available, and recorded as compatible with each other. That is the right
+ * gate for a quote.
+ *
+ * It is the wrong gate for setting up. During setup nothing is approved yet — every machine
+ * reads "Waiting for Sagora to approve it" — and nobody has checked a pairing, so readiness is
+ * false for everything, always. Using it to decide what a provider may offer would mean no
+ * provider could ever finish their application.
+ *
+ * So this asks the question that can be answered at setup: do you own something that can pull
+ * this, and something to put on the back of it? Approval and pairing are checked later, where
+ * they belong, by the quote itself. Karim, 28 Nov 2026.
+ */
+export async function offerableServices(businessId: string, services: readonly string[]): Promise<Offerable[]> {
+  const assets = (await listAssets(businessId)).filter((a) => a.condition !== "retired" && a.status !== "retired");
+  return services.map((service) => {
+    const label = serviceLabelOf(service);
+    const kit = kitFor(service);
+    const powered = assets.filter((a) => canPower(service, a.kind));
+    if (powered.length === 0) {
+      const wanted = [...kit.power, ...(kit.selfContained ?? [])];
+      return {
+        service, serviceLabel: label, ready: false,
+        summary: `${label} needs ${wanted.map((k) => article(kindLabelOf(k).toLowerCase())).join(" or ") || "a machine"}, and you have not registered one.`,
+      };
+    }
+    // Something that does the job on its own needs nothing hitched to it.
+    if (powered.some((a) => isSelfContainedFor(service, a.kind))) {
+      return { service, serviceLabel: label, ready: true, summary: `${label} ready` };
+    }
+    for (const group of kit.implements) {
+      if (!assets.some((a) => group.includes(a.kind))) {
+        return {
+          service, serviceLabel: label, ready: false,
+          summary: `${label} also needs ${group[0] ? article(kindLabelOf(group[0]).toLowerCase()) : "an implement"}, and you have not registered one.`,
+        };
+      }
+    }
+    return { service, serviceLabel: label, ready: true, summary: `${label} ready` };
+  });
+}
+
 export type KitCause = "none_registered" | "awaiting_approval" | "unavailable" | "wrong_kit" | "pairing";
 
 export type KitProblem = { why: string; pairing: boolean; cause: KitCause };

@@ -2,7 +2,7 @@
 
 import { flash } from "@/lib/flash";
 import { revalidatePath } from "next/cache";
-import { requireWorkspace } from "@/lib/guard";
+import { requireBusinessForMachines, requireWorkspace } from "@/lib/guard";
 import {
   AVAILABILITY, KINDS, MAX_GALLERY_PHOTOS, addAsset, addGalleryPhoto, parsePhoto, reportFault, removeGalleryPhoto, setPhoto,
   resolveFault, restoreAsset, retireAsset, setAvailability, updateAsset, type Availability,
@@ -144,7 +144,9 @@ function parse(fd: FormData) {
 }
 
 export async function saveAsset(_prev: FormState, fd: FormData): Promise<FormState> {
-  const { user, business, permission } = await requireWorkspace();
+  // The one equipment action an owner may use before Sagora has approved the business, because
+  // setup asks for a machine before it will accept the application. See lib/guard.ts.
+  const { user, business, permission } = await requireBusinessForMachines();
   if (permission === "view_jobs") return { error: "You do not have permission to change equipment." };
 
   const id = str(fd, "id");

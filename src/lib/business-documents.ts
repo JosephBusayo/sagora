@@ -100,10 +100,19 @@ export async function purgeExpiredDocuments(): Promise<number> {
   return res.changes;
 }
 
-/** What is still missing before an application can go to review. */
-export function missingDocuments(businessType: string, docs: Pick<BusinessDocument, "kind">[]): string[] {
+/**
+ * What is still missing before an application can go to review.
+ *
+ * Karim, 28 Nov 2026: the business registration document is compulsory for everyone, and the ID
+ * is not. It used to be the other way round — ID always, registration only from a company — and
+ * that let a business Sagora could not verify through to review on a photo of somebody's card.
+ * The registration is the document that says the business exists; the ID says who is holding it.
+ *
+ * `businessType` no longer changes the answer. It is kept in the signature because the rule is
+ * the kind that changes back, and every caller already has it to hand.
+ */
+export function missingDocuments(_businessType: string, docs: Pick<BusinessDocument, "kind">[]): string[] {
   const out: string[] = [];
-  if (!docs.some((d) => d.kind === "id")) out.push("ID of the person in charge");
-  if (businessType === "company" && !docs.some((d) => d.kind === "registration")) out.push("Business registration certificate");
+  if (!docs.some((d) => d.kind === "registration")) out.push("Business registration document");
   return out;
 }

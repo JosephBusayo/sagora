@@ -23,9 +23,11 @@ const downtime = await import("../src/lib/downtime");
 const detail = await import("../src/lib/asset-detail");
 const holds = await import("../src/lib/holds");
 const quotes = await import("../src/lib/quotes");
+const documents = await import("../src/lib/business-documents");
+const pairing = await import("../src/lib/pairing");
 const jobs = await import("../src/lib/jobs");
 const requests = await import("../src/lib/requests");
-const { inDays, provider: providerFixture, quoteInput, user } = await import("./fixtures.mjs");
+const { business: businessFixture, inDays, provider: providerFixture, quoteInput, user } = await import("./fixtures.mjs");
 
 const fails: string[] = [];
 let n = 0;
@@ -329,6 +331,85 @@ ok("own power source is no longer asked for", !specs.specsFor("harvester").some(
 await db.run("UPDATE equipment SET horsepower='88', specs='{\"hitch\":\"Drawbar\",\"lift\":\"2000\"}' WHERE id=?", fitted.id);
 const legacy = (await equipment.getAsset(p.biz, fitted.id))!;
 ok("the old column is read when the specification is empty", legacy.specs.power === "88");
+
+console.log("\nSetting up a business needs the registration document, not an ID");
+{
+  const none = documents.missingDocuments("company", []);
+  ok("with nothing added, the registration is what is missing",
+    none.length === 1 && none[0].includes("registration"));
+  ok("an ID on its own is still not enough",
+    documents.missingDocuments("company", [{ kind: "id" }]).length === 1);
+  ok("the registration on its own is enough",
+    documents.missingDocuments("company", [{ kind: "registration" }]).length === 0);
+  // It used to depend on the kind of business, and letting an individual through without one
+  // was the hole. Every kind is asked the same thing now.
+  ok("an individual owner is asked for it too",
+    documents.missingDocuments("individual", [{ kind: "id" }]).length === 1);
+  ok("and a cooperative is not treated differently",
+    documents.missingDocuments("cooperative", []).length === 1);
+}
+
+console.log("\nA service can only be offered when a machine can do it");
+{
+  // Its own business: the one above has had machines booked out and taken off the road by the
+  // checks before this, and readiness answers about today, not about what was bought.
+  const owner = await user("Owner Register Offer", "provider");
+  const biz = await businessFixture(owner, "Business Register Offer", "Bo", []);
+  const add = async (input: Parameters<typeof equipment.addAsset>[2]) => {
+    const a = await equipment.addAsset(biz, owner, input);
+    await equipment.reviewEquipment(reviewer, a.id, "approved", "");
+    return a;
+  };
+
+  const bare = await pairing.offerableServices(biz, ["ploughing", "harvesting"]);
+  ok("with no machines at all, nothing can be offered", bare.every((r) => !r.ready));
+  ok("which is what stops an application being sent", bare.filter((r) => r.ready).length === 0);
+
+  await add({ kind: "tractor", name: "Offer tractor", identifier: "SN-OFFER-1", ownership: "owned", notes: "",
+    specs: { power: "90", hitch: "Three-point category 2", lift: "2500" } });
+  await add({ kind: "plough", name: "Offer plough", identifier: "SN-OFFER-2", ownership: "owned", notes: "",
+    specs: { powerNeeded: "70", hitch: "Three-point category 2" } });
+
+  const can = await pairing.offerableServices(biz, ["ploughing", "harvesting"]);
+  const ploughing = can.find((r) => r.service === "ploughing");
+  const harvesting = can.find((r) => r.service === "harvesting");
+  ok("ploughing can be offered once the tractor and plough are both there", ploughing?.ready === true);
+  ok("harvesting cannot, because nothing it owns harvests", harvesting?.ready === false);
+  ok("and it says what is missing rather than only refusing",
+    Boolean(harvesting?.summary && harvesting.summary.length > 0));
+
+  // The rule the setup form applies: the services it offers to tick are these.
+  const offerable = can.filter((r) => r.ready).map((r) => r.service);
+  ok("so only ploughing could be ticked on the setup form",
+    offerable.length === 1 && offerable[0] === "ploughing");
+
+  // The whole point of a separate rule. These machines are new, so Sagora has not approved them
+  // and nobody has checked that the plough fits the tractor; quoting is rightly still blocked.
+  // Setting up must not be, or no provider could ever finish applying.
+  const quoting = await pairing.readinessFor(biz, ["ploughing"]);
+  ok("while quoting for it is still not possible until Sagora approves the machines",
+    quoting[0]?.ready === false);
+}
+
+console.log("\nA machine can be registered while the business is still a draft");
+{
+  // Part 5 asks for a machine before the application may be sent. The ordinary workspace guard
+  // redirects an unapproved provider back to setup, so Add machine on the setup screen saved
+  // nothing and said nothing — the step looked like it worked. This is that bug held down.
+  const owner = await user("Owner Register Draft", "provider");
+  const biz = await businessFixture(owner, "Business Register Draft", "Bo", []);
+  await db.run("UPDATE provider_business SET status='draft' WHERE id=?", biz);
+
+  const added = await equipment.addAsset(biz, owner, {
+    kind: "tractor", name: "Draft tractor", identifier: "SN-DRAFT-1", ownership: "owned", notes: "",
+    specs: { power: "80", hitch: "Three-point category 2", lift: "2000" },
+  });
+  const saved = await equipment.getAsset(biz, added.id);
+  ok("the machine is saved against the draft business", Boolean(saved));
+  ok("and it waits for Sagora like any other", saved?.review === "pending");
+  ok("so it cannot be put on a farmer's work yet",
+    saved ? equipment.unavailableReason(saved) !== null : false);
+}
 
 console.log("\nNothing here touched the money");
 ok("the ledger was never involved", (await db.all("SELECT 1 FROM ledger_entry")).length === 0);

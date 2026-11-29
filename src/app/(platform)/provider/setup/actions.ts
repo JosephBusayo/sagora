@@ -5,6 +5,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { BUSINESS_TYPES, DISTRICTS, PRICING_BASES, SERVICES, getBusinessForUser, isOperatingDistrict, saveBusiness } from "@/lib/business";
 import { addDocument, listDocuments, missingDocuments, removeDocument } from "@/lib/business-documents";
+import { listAssets } from "@/lib/equipment";
+import { offerableServices } from "@/lib/pairing";
 import { flash } from "@/lib/flash";
 import { normaliseSierraLeonePhone } from "@/lib/phone";
 import { requireProvider } from "@/lib/session";
@@ -44,6 +46,7 @@ const SECTIONS: [string, string[]][] = [
   ["Business details", ["name", "phone", "email", "businessType"]],
   ["Person in charge", ["authorisedName", "authorisedRole"]],
   ["Where and what", ["district", "town", "officeAddress", "operatingDistricts", "services"]],
+  ["Your machines", ["machines"]],
   ["Prices and terms", ["pricingBasis", "includedCosts", "depositTerms", "cancellationTerms"]],
 ];
 
@@ -80,6 +83,25 @@ export async function saveSetup(_prev: FormState, fd: FormData): Promise<FormSta
     const own = await getBusinessForUser(user.id);
     const docsMissing = own ? missingDocuments(raw.businessType, await listDocuments(own.id)) : [];
     if (docsMissing.length) fieldErrors.documents = `Add: ${docsMissing.join(", ")}`;
+
+    // A machine, and only services the machines can actually do. The form hides what cannot be
+    // offered, which is the half somebody sees; this is the half that holds when a request is
+    // posted straight to the action. Karim, 28 Nov 2026.
+    if (own) {
+      const assets = await listAssets(own.id);
+      if (assets.length === 0) {
+        fieldErrors.machines = "Add at least one machine before sending this for review.";
+      } else if (raw.services.length > 0) {
+        const ready = new Set(
+          (await offerableServices(own.id, raw.services)).filter((r) => r.ready).map((r) => r.service),
+        );
+        const cannot = raw.services.filter((s) => !ready.has(s));
+        if (cannot.length) {
+          const names = cannot.map((s) => SERVICES.find((x) => x.id === s)?.label ?? s);
+          fieldErrors.services = `You have no machine ready for ${names.join(", ")}. Add the machine, or take the service off.`;
+        }
+      }
+    }
     if (Object.keys(fieldErrors).length) {
       const sections = SECTIONS.filter(([, keys]) => keys.some((k) => fieldErrors[k])).map(([s]) => s);
       if (docsMissing.length) sections.push("Documents");

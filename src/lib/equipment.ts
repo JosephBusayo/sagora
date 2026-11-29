@@ -891,6 +891,8 @@ export type ReviewItem = {
   kind: string;
   kindLabel: string;
   identifier: string;
+  /** What the provider calls it in their own records. Part 6.1 asks a reviewer to see it. */
+  assetRef: string;
   /** The size within its kind: "3-disc plough", "5 tons". Empty where a kind has none. */
   variant: string;
   /** The implements the provider says it can be fitted with, in words. */
@@ -907,7 +909,7 @@ export type ReviewItem = {
 };
 
 export async function equipmentAwaitingReview(review: Review = "pending"): Promise<ReviewItem[]> {
-  const rows = await db.all(`SELECT e.id, e.business_id, e.name, e.kind, e.identifier, e.services, e.notes, e.specs,
+  const rows = await db.all(`SELECT e.id, e.business_id, e.name, e.kind, e.identifier, e.asset_ref, e.services, e.notes, e.specs,
          e.variant, e.attachments, e.horsepower,
          e.submitted_at, e.created_at, e.review, e.review_note, b.name AS business_name,
          (SELECT COUNT(*) FROM equipment_photo p WHERE p.equipment_id = e.id) AS cover
@@ -915,7 +917,7 @@ export async function equipmentAwaitingReview(review: Review = "pending"): Promi
        WHERE e.review = ? AND e.status = 'active'
        ORDER BY COALESCE(NULLIF(e.submitted_at, ''), e.created_at) ASC`, review) as
     {
-      id: string; business_id: string; name: string; kind: string; identifier: string; services: string;
+      id: string; business_id: string; name: string; kind: string; identifier: string; asset_ref: string | null; services: string;
       notes: string; specs: string | null; variant: string | null; attachments: string | null;
       horsepower: string | null; submitted_at: string; created_at: string;
       review: Review; review_note: string; business_name: string; cover: number | string;
@@ -934,6 +936,7 @@ export async function equipmentAwaitingReview(review: Review = "pending"): Promi
     kind: r.kind,
     kindLabel: kindLabelOf(r.kind),
     identifier: r.identifier,
+    assetRef: r.asset_ref ?? "",
     services: (r.services ? r.services.split(",") : []).filter(Boolean),
     notes: r.notes,
     specs: parseSpecs(r.specs),
