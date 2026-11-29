@@ -389,7 +389,19 @@ textarea.field__input, .staff__note { min-height: 86px; height: auto; padding: 1
 .setup__card { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 18px; }
 .setup__card--wide { max-width: 760px; }
 .setup__title { margin-top: 10px; }
-.setup__form { display: flex; flex-direction: column; gap: 18px; }
+/* Setting up a business is the Add machine form on a page: the same head, the same 22px column of
+   fields, the same pair of buttons. It wears `.form-soft` like every other long form, so there is
+   nothing here to drift out of step with them. The card already caps the width. */
+.setup__head { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.setup__head .auth__subtitle { max-width: 420px; }
+.setup .form-soft { max-width: none; }
+/* The page background is nearly the field grey, so the fields take the darker one the sign-in
+   screens use. Inside the white blocks they go back to the ordinary grey, which is what the
+   Add machine window draws on its own white. */
+.setup { --color-field: #e7e8e2; }
+.setup__docs, .setup__machines { --color-field: #f6f6f6; }
+.setup .form-actions .button { flex: 1; min-width: 0; }
+.setup__later { width: 100%; margin-top: 13px; }
 .setup__buttons { display: flex; gap: 12px; flex-wrap: wrap; }
 .setup__buttons .button { flex: 1; min-width: 150px; }
 .button--ghost { background: transparent; color: var(--color-brand); border: 1px solid var(--color-brand); }
@@ -411,7 +423,7 @@ select.field__input { appearance: auto; }
 .setup__summary { display: grid; grid-template-columns: 140px 1fr; gap: 8px 16px; margin: 0; font: var(--text-input); }
 .setup__summary dt { color: var(--color-placeholder); }
 .setup__summary dd { margin: 0; overflow-wrap: anywhere; }
-.setup__signout { margin-top: 8px; }
+.setup__signout { margin-top: 8px; text-align: center; }
 .staff__item { padding: 18px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-field); display: flex; flex-direction: column; gap: 14px; }
 .staff__item h2 { margin: 0; font-size: 18px; }
 .staff__form { display: flex; flex-direction: column; gap: 8px; }
@@ -1154,7 +1166,11 @@ img, svg, video { max-width: 100%; }
 /* A label hidden for screen readers sits inside a scrolling table. Without a positioned parent
    it escapes the scroller and stretches the whole page sideways. */
 .table-card, .staff__item { position: relative; }
-.setup > *, .setup__card, .setup__card > *, .staff__item { min-width: 0; max-width: 100%; }
+/* The card keeps the width it was drawn at. This guard used to name `.setup__card` itself, which
+   set `max-width: 100%` over the 560px above and let the whole setup page run the width of the
+   screen — fields a foot long, nothing lining up with anything. It caps what is inside instead. */
+.setup > *, .setup__card, .setup__card > *, .staff__item { min-width: 0; }
+.setup > :not(.setup__card), .setup__card > *, .staff__item { max-width: 100%; }
 .staff__item { overflow-x: auto; }
 
 @media (max-width: 1023px) {
@@ -1763,7 +1779,10 @@ button.chip:hover:not(:disabled) { background: #ececec; }
   border: 1px solid #eef0e2; border-radius: var(--radius-field); background: #fff; }
 .setup__machines h2 { margin: 0; font-size: 18px; font-weight: 600; }
 .setup__machines .button { justify-self: start; }
+/* Centred over the fields, as the window's own head is. Staff reuse it as a plain section
+   heading, so only the one inside a setup step is centred. */
 .setup__step-title { margin: 0 0 4px; font: 600 18px/26px var(--font-sans); color: var(--color-title); }
+.setup .form-step > .setup__step-title { margin: 0 0 8px; text-align: center; }
 .setup__unavailable { font: var(--text-helper); color: var(--color-placeholder); }
 .setup__unavailable > summary { cursor: pointer; }
 .setup__unavailable ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }

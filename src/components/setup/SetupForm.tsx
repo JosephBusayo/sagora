@@ -112,7 +112,7 @@ export function SetupForm({
   };
 
   return (
-    <form action={action} className="setup__form" ref={form}>
+    <form action={action} className="form-soft" ref={form}>
       <CheckFirst title="Check your business details" action="Submit for review" />
       {/* ------------------------------------------------ step one: who you are */}
       <div className="form-step" hidden={!steps.shown(0)}>
@@ -233,21 +233,29 @@ export function SetupForm({
 
       <StepBars step={steps.step} count={STEPS} />
 
-      <div className="setup__buttons">
-        {!steps.first ? <button type="button" className="button button--soft" onClick={steps.back}>Back</button> : null}
-        {/* Available from either step: somebody halfway through step two should not have to go
-            back to step one to keep what they have written. */}
-        <button type="submit" name="intent" value="draft" className="button button--ghost" disabled={saving} formNoValidate data-check-skip>
-          Save for later
-        </button>
+      {/* The window's footer: Back beside the button that moves you on, each taking half the row.
+          Three buttons abreast is what broke the alignment — "Submit for review" had no room to
+          sit on one line — so saving for later, which is neither of those things, sits under them.
+
+          The keys matter. Without them React keeps the same DOM node and only swaps `type` from
+          button to submit, and the browser decides whether a click submits *after* the click has
+          finished going round — by which time the node it clicked is a submit button. Continue
+          then sent the form. A key per button means React builds a new one instead. */}
+      <div className="form-actions">
+        {!steps.first ? <button key="back" type="button" className="button button--soft" onClick={steps.back}>Back</button> : null}
         {steps.last ? (
-          <button type="submit" name="intent" value="submit" className="button" disabled={saving} aria-busy={saving} formNoValidate>
+          <button key="submit" type="submit" name="intent" value="submit" className="button" disabled={saving} aria-busy={saving} formNoValidate>
             {saving ? "Please wait…" : "Submit for review"}
           </button>
         ) : (
-          <button type="button" className="button" onClick={() => steps.next(checkFirstStep)}>Continue</button>
+          <button key="continue" type="button" className="button" onClick={() => steps.next(checkFirstStep)}>Continue</button>
         )}
       </div>
+      {/* Available from either step: somebody halfway through step two should not have to go
+          back to step one to keep what they have written. */}
+      <button type="submit" name="intent" value="draft" className="button button--ghost setup__later" disabled={saving} formNoValidate data-check-skip>
+        Save for later
+      </button>
     </form>
   );
 }
