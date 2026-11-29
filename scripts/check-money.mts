@@ -755,6 +755,56 @@ console.log("\nThe funds check counts only money that went through Monime");
   await ok("money recorded by hand is not counted as held at Monime", purse.collectedMinor === 0);
 }
 
+console.log("\nA mobile money payout is addressed by its network, never by a guess");
+{
+  // Monime sends to a wallet by network, not by the number alone. Sagora used to store only the
+  // number, which is enough for a person making the transfer and not enough for an API.
+  await ok("without a network recorded, it refuses",
+    !payouts.toDestination({ method: "mobile_money", accountRef: "+23276123456", bank: "", network: "" }).ok);
+  await ok("and it refuses an invented one",
+    !payouts.toDestination({ method: "mobile_money", accountRef: "+23276123456", bank: "", network: "not_a_network" }).ok);
+
+  // A network Sagora knows, but no code from Monime yet: still refused, and says which.
+  const noCode = payouts.toDestination({ method: "mobile_money", accountRef: "+23276123456", bank: "", network: "orange_money" });
+  await ok("a known network with no Monime code is still refused", !noCode.ok);
+  await ok("and it names the network rather than the id",
+    !noCode.ok && noCode.reason.includes("Orange Money"));
+
+  process.env.MONIME_PAYOUT_PROVIDERS = JSON.stringify({ "orange money": "m17", afrimoney: "m18" });
+  const orange = payouts.toDestination({ method: "mobile_money", accountRef: "+23276123456", bank: "", network: "orange_money" });
+  await ok("with the code set it resolves", orange.ok);
+  await ok("as a momo destination carrying the number",
+    orange.ok && orange.destination.type === "momo" && orange.destination.providerId === "m17"
+      && orange.destination.phoneNumber === "+23276123456");
+  const afri = payouts.toDestination({ method: "mobile_money", accountRef: "+23277123456", bank: "", network: "afrimoney" });
+  await ok("and the other network maps to its own code",
+    afri.ok && afri.destination.type === "momo" && afri.destination.providerId === "m18");
+  delete process.env.MONIME_PAYOUT_PROVIDERS;
+}
+
+console.log("\nPayout details will not save a wallet without its network");
+{
+  const biz = (await fullyPaid("network", "MM-NET-1")).biz;
+  const staff = staffA;
+  const bad = await settlement.setDestination(biz, staff, {
+    method: "mobile_money", accountName: "A Provider", accountRef: "+23276123456", bank: "", network: "",
+  });
+  await ok("saving mobile money with no network is refused", !bad.ok);
+  const good = await settlement.setDestination(biz, staff, {
+    method: "mobile_money", accountName: "A Provider", accountRef: "+23276123456", bank: "", network: "orange_money",
+  });
+  await ok("with the network it saves", good.ok);
+  const back = await settlement.destinationFor(biz);
+  await ok("and it is read back", back?.network === "orange_money");
+
+  // A bank account carries no network, and asking for one would be nonsense.
+  const bank = await settlement.setDestination(biz, staff, {
+    method: "bank", accountName: "A Provider", accountRef: "0123456789", bank: "Rokel Commercial Bank", network: "",
+  });
+  await ok("a bank account needs no network", bank.ok);
+  await ok("and none is stored against it", (await settlement.destinationFor(biz))?.network === "");
+}
+
 console.log(`\n${checks - fail.length}/${checks} checks passed.`);
 if (fail.length) {
   console.log(`\nFailures:\n${fail.map((f) => `  - ${f}`).join("\n")}`);

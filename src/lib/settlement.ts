@@ -48,14 +48,30 @@ export function splitHeld(heldMinor: number, agreement: { amountMinor: number; f
   return { grossMinor: gross, feeMinor: fee, netMinor: gross - fee };
 }
 
-export type Destination = { method: string; accountName: string; accountRef: string; bank: string; updatedAt: string };
+/**
+ * The mobile money networks a payout can be sent to.
+ *
+ * The two Sierra Leone networks Monime can address. Stored as the id, shown as the label, and
+ * mapped to Monime's own provider code at the point of sending — see lib/monime-payouts.ts.
+ * Sagora does not keep Monime's codes in the database, because they are Monime's to change.
+ */
+export const NETWORKS = [
+  { id: "orange_money", label: "Orange Money" },
+  { id: "afrimoney", label: "Afrimoney" },
+] as const;
+
+export const networkLabel = (id: string) => NETWORKS.find((n) => n.id === id)?.label ?? "";
+export const isNetwork = (id: string) => NETWORKS.some((n) => n.id === id);
+
+export type Destination = { method: string; accountName: string; accountRef: string; bank: string; network: string; updatedAt: string };
 
 export async function destinationFor(businessId: string): Promise<Destination | null> {
   const r = await db.get("SELECT * FROM payout_destination WHERE business_id=?", businessId) as
-    | { method: string; account_name: string; account_ref: string; bank: string; updated_at: string }
+    | { method: string; account_name: string; account_ref: string; bank: string; network: string | null; updated_at: string }
     | undefined;
   return r
-    ? { method: r.method, accountName: r.account_name, accountRef: r.account_ref, bank: r.bank, updatedAt: r.updated_at }
+    ? { method: r.method, accountName: r.account_name, accountRef: r.account_ref, bank: r.bank,
+        network: r.network ?? "", updatedAt: r.updated_at }
     : null;
 }
 
@@ -67,6 +83,11 @@ export async function destinationFor(businessId: string): Promise<Destination | 
 export async function setDestination(businessId: string, actorId: string, input: Omit<Destination, "updatedAt">): Promise<Outcome> {
   if (!input.accountName.trim()) return { ok: false, reason: "Enter the name on the account." };
   if (!input.accountRef.trim()) return { ok: false, reason: "Enter the number the money should go to." };
+  // Monime needs the network named to send to a wallet, and the front of the form asks for it.
+  // Checked here too, because this is the only way a row gets written.
+  if (input.method === "mobile_money" && !isNetwork(input.network)) {
+    return { ok: false, reason: "Choose the mobile money network the number is on." };
+  }
 
   await db.tx(async (t) => {
     const approved = (await t.all("SELECT id, owed_txn FROM release WHERE kind='payout' AND beneficiary=? AND status='approved'", businessId)) as { id: string; owed_txn: string | null }[];
@@ -74,11 +95,13 @@ export async function setDestination(businessId: string, actorId: string, input:
       if (r.owed_txn) await reverse(r.owed_txn, "Payout destination changed, approval withdrawn", t);
       await t.run("UPDATE release SET status='prepared', approved_by=NULL, approved_at=NULL, owed_txn=NULL WHERE id=?", r.id);
     }
-    await t.run(`INSERT INTO payout_destination (business_id, method, account_name, account_ref, bank, updated_by, updated_at)
-       VALUES (?,?,?,?,?,?,?)
+    await t.run(`INSERT INTO payout_destination (business_id, method, account_name, account_ref, bank, network, updated_by, updated_at)
+       VALUES (?,?,?,?,?,?,?,?)
        ON CONFLICT(business_id) DO UPDATE SET
          method=excluded.method, account_name=excluded.account_name, account_ref=excluded.account_ref,
-         bank=excluded.bank, updated_by=excluded.updated_by, updated_at=excluded.updated_at`, businessId, input.method, input.accountName.trim(), input.accountRef.trim(), input.bank.trim(), actorId, new Date().toISOString());
+         bank=excluded.bank, network=excluded.network, updated_by=excluded.updated_by, updated_at=excluded.updated_at`,
+      businessId, input.method, input.accountName.trim(), input.accountRef.trim(), input.bank.trim(),
+      input.method === "mobile_money" ? input.network : "", actorId, new Date().toISOString());
   });
   await audit(actorId, "payout.destination", businessId, input.method);
   return { ok: true };

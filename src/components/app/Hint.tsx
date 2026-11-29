@@ -31,7 +31,6 @@ export function Hint({ children, label = "What is this?", htmlFor }: {
 }) {
   const id = useId();
   const [open, setOpen] = useState(false);
-  const [shift, setShift] = useState(0);
   const box = useRef<HTMLSpanElement>(null);
   const bubble = useRef<HTMLSpanElement>(null);
 
@@ -61,16 +60,23 @@ export function Hint({ children, label = "What is this?", htmlFor }: {
    * move something that is centred on the wrong point.
    */
   useLayoutEffect(() => {
-    if (!open) { setShift(0); return; }
     const el = bubble.current;
     if (!el) return;
+    el.style.marginLeft = "";
+    el.style.removeProperty("--hint-arrow");
+    if (!open) return;
     const margin = 12;
     const r = el.getBoundingClientRect();
-    const over = r.right - (window.innerWidth - margin);
-    const under = margin - r.left;
-    // Measured with the current shift already applied, so corrections are relative to it.
-    if (over > 0) setShift((s) => s - over);
-    else if (under > 0) setShift((s) => s + under);
+    const shift = r.right > window.innerWidth - margin ? -(r.right - (window.innerWidth - margin))
+      : r.left < margin ? margin - r.left
+      : 0;
+    if (!shift) return;
+    // Written straight to the node rather than held in state: it is a measurement of what the
+    // browser already laid out, and putting it through a render would lay it out again to reach
+    // the same answer.
+    el.style.marginLeft = `${Math.round(shift)}px`;
+    // The arrow moves back by as much as the bubble moved, so it still points at the icon.
+    el.style.setProperty("--hint-arrow", `calc(50% - ${Math.round(shift)}px)`);
   }, [open]);
 
   // The explained input points at the text, so it is read out as part of the field.
@@ -108,9 +114,7 @@ export function Hint({ children, label = "What is this?", htmlFor }: {
       {/* Always in the page rather than mounted on open: a screen reader following
           aria-describedby needs to find it whether or not it is on screen. */}
       <span id={id} role="tooltip" ref={bubble}
-        className={`hint__bubble${open ? " hint__bubble--open" : ""}`}
-        // The arrow moves back by as much as the bubble moved, so it still points at the icon.
-        style={shift ? { marginLeft: `${Math.round(shift)}px`, ["--hint-arrow" as string]: `calc(50% - ${Math.round(shift)}px)` } as React.CSSProperties : undefined}>
+        className={`hint__bubble${open ? " hint__bubble--open" : ""}`}>
         {children}
       </span>
     </span>

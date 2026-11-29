@@ -12,8 +12,7 @@ import { serviceLabel } from "@/lib/requests";
 import { JOB_STATUS_LABEL, type JobStatus } from "@/lib/jobs";
 import {
   RELEASE_STATUS_LABEL, HOLD_HOURS, destinationFor, earningsFor, paidJobCount, getPayoutRequest, latestPayoutRequest, openPayoutRequest, walletBalance, walletFor,
-  type Destination,
-} from "@/lib/settlement";
+  networkLabel, type Destination } from "@/lib/settlement";
 import { requestPayoutAction } from "./actions";
 import { DestinationForm } from "@/components/payments/DestinationForm";
 import { ZONE, atTime, onDay } from "@/lib/zone";
@@ -27,8 +26,13 @@ const at = (iso: string) => {
   const d = new Date(iso);
   return `${when(iso)}, ${d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", hour12: true, timeZone: ZONE })}`;
 };
-/** The design names a mobile money payout account after Monime. */
-const methodName = (d: Destination) => (d.method === "bank" ? d.bank || "Bank account" : "Monime");
+/**
+ * What the payout account is called on screen. A bank is named; a mobile money account is named
+ * by its network, which is also what Monime needs to send to it. An account saved before the
+ * network was asked for falls back to the old wording rather than showing a blank.
+ */
+const methodName = (d: Destination) =>
+  d.method === "bank" ? d.bank || "Bank account" : networkLabel(d.network) || "Monime";
 const accountShown = (d: Destination) => (d.method === "bank" ? d.accountRef : d.accountRef.replace(/^\+232(\d{2})(\d{3})(\d{3})$/, "+232 $1 $2 $3"));
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ withdraw?: string; submitted?: string; error?: string; payout?: string }> }) {
@@ -234,6 +238,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ w
               accountName: destination?.accountName ?? business.name,
               accountRef: destination?.accountRef ?? "",
               bank: destination?.bank ?? "",
+              network: destination?.network ?? "",
             }}
           />
         </ModalShell>

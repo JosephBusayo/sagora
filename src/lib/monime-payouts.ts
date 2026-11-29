@@ -5,7 +5,7 @@ import {
   type Payout, type PayoutDestination,
 } from "./monime";
 import { db } from "./db";
-import { destinationFor, getRelease, markSent } from "./settlement";
+import { destinationFor, getRelease, markSent, networkLabel } from "./settlement";
 
 /**
  * Sending an approved payout through Monime instead of by hand.
@@ -27,12 +27,14 @@ import { destinationFor, getRelease, markSent } from "./settlement";
  * Monime provider codes, which Sagora does not know.
  *
  * A payout destination needs a `providerId` — "slb001" in Monime's own example — identifying the
- * receiving bank or mobile money network. Sagora stores a bank *name* somebody typed, and for
- * mobile money only a phone number. Neither maps to a code without a list from Monime.
+ * receiving bank or mobile money network. Sagora stores a bank chosen from a list and, since
+ * migration 039, the mobile money network. Neither maps to a code without a list from Monime.
  *
  * So the codes come from the environment: MONIME_PAYOUT_PROVIDERS, a JSON object keyed by the
- * lowercased bank name as it gets typed in. Until it is filled in, no destination resolves and
- * every payout stays manual, which is the safe way round.
+ * lowercased name as it is shown — a bank's name, or a network's label. Monime publishes slb001
+ * (SLCB), slb004 and slb007 for banks and m17 (Orange Money SL) and m18 for mobile money, but
+ * which of those is Afrimoney is not documented, so nothing is assumed here. Until the map is
+ * filled in, no destination resolves and every payout stays manual, which is the safe way round.
  */
 function providerCodes(): Record<string, string> {
   const raw = process.env.MONIME_PAYOUT_PROVIDERS?.trim();
@@ -55,11 +57,11 @@ type Addressed = { ok: true; destination: PayoutDestination } | { ok: false; rea
 /**
  * Turns saved payout details into something Monime can send to.
  *
- * Mobile money cannot be addressed yet. Sagora asks for the number and not the network, and
- * guessing the network from a prefix would be a guess about where somebody money goes. That
- * needs a field on the payout details first, so for now those stay manual and say so.
+ * A destination only resolves when the receiving bank or network has a code. Everything else
+ * says why not and stays manual — never a guess, because a guess here is somebody else's money
+ * arriving somewhere else.
  */
-export function toDestination(d: { method: string; accountRef: string; bank: string }): Addressed {
+export function toDestination(d: { method: string; accountRef: string; bank: string; network?: string }): Addressed {
   const codes = providerCodes();
   if (d.method === "bank") {
     const code = codes[d.bank.trim().toLowerCase()];
@@ -67,7 +69,12 @@ export function toDestination(d: { method: string; accountRef: string; bank: str
     return { ok: true, destination: { type: "bank", providerId: code, accountNumber: d.accountRef } };
   }
   if (d.method === "mobile_money") {
-    return { ok: false, reason: "Mobile money payouts need the network recorded, which Sagora does not ask for yet." };
+    const label = networkLabel(d.network ?? "");
+    // Saved before migration 039 asked for the network. The provider says which, once.
+    if (!label) return { ok: false, reason: "No mobile money network is recorded for this account." };
+    const code = codes[label.toLowerCase()];
+    if (!code) return { ok: false, reason: `No Monime provider code is set for ${label}.` };
+    return { ok: true, destination: { type: "momo", providerId: code, phoneNumber: d.accountRef } };
   }
   return { ok: false, reason: `Sagora cannot send a payout by "${d.method}" through Monime.` };
 }
