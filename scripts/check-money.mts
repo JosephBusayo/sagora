@@ -34,6 +34,7 @@ const addApproved = async (
 import * as fee from "../src/lib/fee";
 import * as revenue from "../src/lib/revenue";
 import * as holds from "../src/lib/holds";
+import * as payouts from "../src/lib/monime-payouts";
 import { machine, operator, provider as providerFixture, quoteInput } from "./fixtures.mjs";
 
 
@@ -698,6 +699,60 @@ console.log("\nWork the farmer never answered about goes to staff, never to a ti
   await ok("and what is held against it", (row?.heldMinor ?? 0) > 0);
   // The whole point of the policy Joseph chose: waiting does not pay anybody.
   await ok("and it still cannot be paid out", !(await settlement.preparePayout(staffA, quiet.req.id)).ok);
+}
+
+console.log("\nSending a payout through Monime cannot pay what was not approved");
+{
+  // Nothing in this suite configures Monime, which is the point: a system with no payment
+  // provider must behave exactly as it did before automatic payouts were written.
+  const w = await fullyPaid("auto", "MM-AUTO-1");
+  await jobs.startWork(w.biz, w.owner, w.jobId);
+  await jobs.reportWork(w.biz, w.owner, w.jobId, 2, "Done");
+  await jobs.confirmDelivery(w.farmer, w.req.id);
+  await db.run("UPDATE job SET confirmed_at=? WHERE request_id=?",
+    new Date(Date.now() - (settlement.HOLD_HOURS + 1) * 3600_000).toISOString(), w.req.id);
+
+  const prepared = await settlement.preparePayout(staffA, w.req.id);
+  await ok("the payout prepares", prepared.ok);
+  const id = (prepared as { value: string }).value;
+
+  // Switched off, and with an unapproved release: it declines and says so rather than
+  // doing nothing silently.
+  await ok("switched off, nothing is sent", (await payouts.sendApprovedPayout(id)).sent === false);
+
+  await settlement.approveRelease(staffB, id);
+  await ok("approved but with no provider configured, it still refuses",
+    (await payouts.sendApprovedPayout(id)).sent === false);
+  const release = await settlement.getRelease(id);
+  await ok("so the release waits to be sent by hand", release?.status === "approved");
+  await ok("and nothing was marked paid", release?.paidAt === null);
+}
+
+console.log("\nA payout destination is only used when Monime can actually address it");
+{
+  await ok("mobile money is refused while the network is not recorded",
+    !payouts.toDestination({ method: "mobile_money", accountRef: "+23276123456", bank: "" }).ok);
+  await ok("a bank with no provider code is refused",
+    !payouts.toDestination({ method: "bank", accountRef: "0123456789", bank: "Rokel" }).ok);
+  await ok("and so is a method Monime does not take",
+    !payouts.toDestination({ method: "cash", accountRef: "", bank: "" }).ok);
+
+  process.env.MONIME_PAYOUT_PROVIDERS = JSON.stringify({ "rokel commercial bank": "slb001" });
+  const addressed = payouts.toDestination({ method: "bank", accountRef: "0123456789", bank: "Rokel Commercial Bank" });
+  await ok("a bank with a code resolves", addressed.ok);
+  await ok("to that code, whatever case it was typed in",
+    addressed.ok && addressed.destination.type === "bank" && addressed.destination.providerId === "slb001");
+  delete process.env.MONIME_PAYOUT_PROVIDERS;
+}
+
+console.log("\nThe funds check counts only money that went through Monime");
+{
+  const purse = await settlement.fundsReconciliation();
+  await ok("with no funds account set, it says so plainly", Boolean(purse.problem));
+  await ok("and reports no balance rather than guessing one", purse.balanceMinor === null);
+  await ok("obligations never go negative", purse.obligationsMinor >= 0);
+  // Every fixture here pays by hand, so nothing came through Monime.
+  await ok("money recorded by hand is not counted as held at Monime", purse.collectedMinor === 0);
 }
 
 console.log(`\n${checks - fail.length}/${checks} checks passed.`);

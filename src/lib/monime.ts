@@ -77,6 +77,22 @@ export type CheckoutSession = {
   metadata?: Record<string, string> | null;
 };
 
+/**
+ * Which ways of paying the checkout offers.
+ *
+ * Cards are switched off. Card payment does not work for Sagora, and a checkout that opens on a
+ * card form a farmer cannot complete is worse than one that never offers it: they get as far as
+ * typing a card number before finding out. Mobile money is how people pay in Sierra Leone, and
+ * with cards gone it is what the checkout opens on, with bank transfer beside it.
+ *
+ * Nothing else is restricted. Monime's own provider lists — m17 and m18 for mobile money,
+ * slb001, slb004 and slb007 for banks — are left alone, so every network and bank Monime
+ * supports stays available without Sagora having to keep that list up to date.
+ *
+ * Turn cards back on by deleting this, once they work.
+ */
+const PAYMENT_OPTIONS = { card: { disable: true } };
+
 export function createCheckoutSession(input: {
   key: string; name: string; reference: string; itemName: string; amountMinor: number;
   successUrl: string; cancelUrl: string; metadata: Record<string, string>;
@@ -87,6 +103,10 @@ export function createCheckoutSession(input: {
     successUrl: input.successUrl,
     cancelUrl: input.cancelUrl,
     lineItems: [{ type: "custom", name: input.itemName, price: { currency: "SLE", value: input.amountMinor }, quantity: 1 }],
+    // Farmers' money lands in its own account rather than Sagora's Main one. Omitted when
+    // unset, which Monime reads as Main — the behaviour before the account existed.
+    ...(fundsAccount() ? { financialAccountId: fundsAccount() } : {}),
+    paymentOptions: PAYMENT_OPTIONS,
     metadata: input.metadata,
   }, input.key);
 }
@@ -99,6 +119,16 @@ type Webhook = { id: string; url: string; events: string[]; enabled: boolean };
 export const WEBHOOK_EVENTS = ["checkout_session.completed", "checkout_session.cancelled", "checkout_session.expired"];
 
 /**
+ * Payout notices, asked for only once payouts are switched on.
+ *
+ * These names are a guess at Monime's, because its published reference does not list them. That
+ * is deliberately survivable: the route treats any `payout.`-prefixed notice as nothing but a
+ * nudge to read the payout back, and a release that never hears a notice is still settled by the
+ * status read on the payments screen. Getting a name wrong here costs speed, never correctness.
+ */
+export const PAYOUT_EVENTS = ["payout.completed", "payout.failed"];
+
+/**
  * Points Monime's notices at this site. Run again safely: an existing registration for the same
  * address is updated rather than doubled.
  */
@@ -108,7 +138,7 @@ export async function registerWebhook(url: string, secret: string): Promise<"cre
     name: "Sagora payments",
     url,
     apiRelease: "caph",
-    events: WEBHOOK_EVENTS,
+    events: [...WEBHOOK_EVENTS, ...(payoutsEnabled() ? PAYOUT_EVENTS : [])],
     enabled: true,
     headers: { "x-sagora-webhook-secret": secret },
     verificationMethod: { type: "HS256", secret },
@@ -121,3 +151,78 @@ export async function registerWebhook(url: string, secret: string): Promise<"cre
   await call("POST", "/v1/webhooks", body, `sagora-webhook-${url}`.slice(0, 64));
   return "created";
 }
+
+/**
+ * Where collected money is kept.
+ *
+ * Monime calls these Financial Accounts: "a logical wallet or ledger unit that holds and tracks
+ * money", each with its own balance. Sagora uses one for farmers' money, separate from the Main
+ * account its own income sits in, so that a farmer's deposit is never mixed with Sagora's float.
+ *
+ * Nothing about who owns what is decided here — the ledger in lib/ledger.ts already says that,
+ * and `payable:<businessId>` has always meant "money Sagora owes this provider". This is the
+ * practical half: keeping the balance that backs those debts in its own place, where it can be
+ * counted against them. Counting it against them is the next piece of work,
+ * not yet written: see the report.
+ *
+ * Unset means the Main account, which is how Sagora ran before this existed: still correct, just
+ * not separated.
+ */
+export const fundsAccount = () => process.env.MONIME_FUNDS_ACCOUNT_ID?.trim() || null;
+
+export type FinancialAccount = {
+  id: string;
+  name: string;
+  currency: string;
+  balance?: { available?: { currency: string; value: number } } | null;
+};
+
+export const getFinancialAccount = (id: string) =>
+  call<FinancialAccount>("GET", `/v1/financial-accounts/${encodeURIComponent(id)}`);
+
+/**
+ * Whether Sagora may send a payout through Monime rather than by hand.
+ *
+ * Off unless MONIME_PAYOUTS is "on". Two reasons for a switch rather than simply doing it:
+ * Monime wants a `providerId` code for the receiving bank or network that Sagora does not yet
+ * hold, and it is not documented whether a test token can create a payout at all — checkout
+ * sessions refuse one outright. Until both are settled, approving a release still means a person
+ * making the transfer and recording the reference, which has always worked.
+ */
+export const payoutsEnabled = () => process.env.MONIME_PAYOUTS?.trim().toLowerCase() === "on";
+
+export type PayoutStatus = "pending" | "processing" | "completed" | "failed";
+
+export type Payout = {
+  id: string;
+  status: PayoutStatus;
+  amount?: { currency: string; value: number } | null;
+  destination?: { type: string; transactionReference?: string | null } | null;
+  failureDetail?: { code?: string; message?: string | null } | null;
+};
+
+/** Where a payout is going. Monime's own shape, which is why the codes are not Sagora's words. */
+export type PayoutDestination =
+  | { type: "momo"; providerId: string; phoneNumber: string }
+  | { type: "bank"; providerId: string; accountNumber: string };
+
+/**
+ * Sends money out of a financial account.
+ *
+ * The idempotency key is the release id, so a retry after a timeout cannot pay a provider twice:
+ * Monime returns the payout it already made. That matters more here than anywhere else in the
+ * system, because a duplicate is somebody else's money gone.
+ */
+export function createPayout(input: {
+  key: string; amountMinor: number; destination: PayoutDestination; metadata: Record<string, string>;
+}): Promise<Payout> {
+  const source = fundsAccount();
+  return call<Payout>("POST", "/v1/payouts", {
+    amount: { currency: "SLE", value: input.amountMinor },
+    destination: input.destination,
+    ...(source ? { source: { financialAccountId: source } } : {}),
+    metadata: input.metadata,
+  }, input.key);
+}
+
+export const getPayout = (id: string) => call<Payout>("GET", `/v1/payouts/${encodeURIComponent(id)}`);

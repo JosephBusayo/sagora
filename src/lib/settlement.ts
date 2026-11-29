@@ -6,6 +6,7 @@ import { account, balance, post, reverse } from "./ledger";
 import { agreementFor } from "./quotes";
 import { jobForRequest } from "./jobs";
 import { bookingFor } from "./payments";
+import { fundsAccount, getFinancialAccount, monimeConfigured } from "./monime";
 
 /**
  * Money going out: payouts to providers and refunds to farmers.
@@ -506,6 +507,76 @@ export async function reconcile(): Promise<Reconciliation> {
     externalMinor: await sumLike("external:"),
     heldAfterCompletion: held.map((h) => ({ reference: h.reference, requestId: h.id, amountMinor: Number(h.total) })),
     negativeAccounts: negative.map((n) => ({ account: n.account, amountMinor: Number(n.total) })),
+  };
+}
+
+/**
+ * Does the money Monime is holding for Sagora cover what Sagora owes other people?
+ *
+ * The ledger has always said who is owed what. This answers the other half: whether the balance
+ * backing those debts is actually there. Sagora is the debtor — `payable:<businessId>` means
+ * "money Sagora owes this provider", not "money the provider holds" — so nothing here changes
+ * who owns what. It checks that the promise is funded.
+ *
+ * Only money that came in through Monime is counted, on both sides. A deposit handed over in
+ * cash or sent by bank transfer never entered the funds account, so including it would report a
+ * shortfall every time somebody paid by transfer. `expectedMinor` is therefore what Monime
+ * collected minus what Monime has sent out of that account, and the live balance should equal it.
+ *
+ * `shortfallMinor` above zero is the only alarming outcome: more is owed than is held. A
+ * difference the other way is ordinary — Sagora's own fee income sits in the same account until
+ * it is swept to Main.
+ */
+export type FundsReconciliation = {
+  /** Null when no funds account is configured, which means collections land in Monime's Main. */
+  accountId: string | null;
+  /** Null when Monime could not be reached, or no account is set. */
+  balanceMinor: number | null;
+  collectedMinor: number;
+  sentMinor: number;
+  expectedMinor: number;
+  obligationsMinor: number;
+  shortfallMinor: number;
+  problem: string | null;
+};
+
+export async function fundsReconciliation(): Promise<FundsReconciliation> {
+  const sumLike = async (prefix: string) => {
+    const row = (await db.get("SELECT COALESCE(SUM(amount_minor),0) AS total FROM ledger_entry WHERE account LIKE ?", `${prefix}%`)) as { total: number };
+    return Number(row.total);
+  };
+  const collected = (await db.get("SELECT COALESCE(SUM(amount_minor),0) AS n FROM payment WHERE source='monime'")) as { n: number };
+  const sent = (await db.get("SELECT COALESCE(SUM(net_minor),0) AS n FROM release WHERE status='paid' AND method='monime'")) as { n: number };
+  const collectedMinor = Number(collected?.n ?? 0);
+  const sentMinor = Number(sent?.n ?? 0);
+  const expectedMinor = collectedMinor - sentMinor;
+
+  // What Sagora owes other people: held against unfinished jobs, approved and waiting to be
+  // sent, and owed back to farmers. Sagora's own fee is not somebody else's money.
+  const obligationsMinor = (await sumLike("funds:")) + (await sumLike("payable:")) + (await sumLike("refundable:"));
+
+  const accountId = fundsAccount();
+  let balanceMinor: number | null = null;
+  let problem: string | null = null;
+  if (!accountId) {
+    problem = "No funds account is set, so farmers' money is still collected into Monime's main account.";
+  } else if (!monimeConfigured()) {
+    problem = "Monime is not configured here, so the balance cannot be read.";
+  } else {
+    try {
+      const live = await getFinancialAccount(accountId);
+      const value = live.balance?.available?.value;
+      if (typeof value === "number") balanceMinor = value;
+      else problem = "Monime returned the account without a balance.";
+    } catch (err) {
+      problem = err instanceof Error ? err.message : "Monime could not be reached.";
+    }
+  }
+
+  return {
+    accountId, balanceMinor, collectedMinor, sentMinor, expectedMinor, obligationsMinor,
+    shortfallMinor: balanceMinor === null ? 0 : Math.max(0, obligationsMinor - balanceMinor),
+    problem,
   };
 }
 

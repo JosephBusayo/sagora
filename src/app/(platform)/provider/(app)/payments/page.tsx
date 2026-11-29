@@ -61,10 +61,10 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ w
 
       {sp.error ? <p className="notice notice--error" role="alert">{sp.error}</p> : null}
       <section className="wallet">
-        <h2 className="wallet__label">Your wallet</h2>
+        <h2 className="wallet__label">What Sagora owes you</h2>
         <div className="wallet__body">
           <div>
-            <p className="wallet__sub">Ready to withdraw</p>
+            <p className="wallet__sub">Due now</p>
             <p className="wallet__amount">{formatAmount(purse.withdrawableMinor)}</p>
             {open ? <p className="field__helper">Payout request {open.reference} is in progress.</p> : null}
           </div>
@@ -77,7 +77,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ w
         </div>
         {/* One balance could not tell a provider why they cannot take their money out: work the
             farmer has not confirmed looked exactly like money waiting for them (Joseph, 25 Nov
-            2026). Three figures, each counted from the thing that governs it. */}
+            2026). Three figures, each counted from the thing that governs it.
+
+            Headed "What Sagora owes you" rather than "Your wallet", because that is what it is.
+            Sagora is the debtor: a provider has no balance of their own sitting anywhere, and the
+            ledger has always said so — `payable:<businessId>` means money Sagora owes them. The
+            old heading implied money of theirs being kept somewhere, which Sagora never claimed
+            and cannot assert. Same figures, honest name. */}
         <dl className="wallet__split">
           <div>
             <dt>Waiting on the farmer</dt>
@@ -85,16 +91,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ w
             <p className="field__helper">Paid for work that is not finished and confirmed yet.</p>
           </div>
           <div>
-            <dt>Clearing</dt>
+            <dt>{purse.maturingMinor > 0 && purse.nextReleaseAt ? `Clearing until ${atTime(purse.nextReleaseAt)}` : "Clearing"}</dt>
             <dd>{formatAmount(purse.maturingMinor)}</dd>
             <p className="field__helper">
               {purse.maturingMinor > 0 && purse.nextReleaseAt
-                ? `Confirmed. Available from ${atTime(purse.nextReleaseAt)}, ${HOLD_HOURS} hours after the farmer confirmed.`
+                ? `Confirmed. Due to you from ${atTime(purse.nextReleaseAt)}, ${HOLD_HOURS} hours after the farmer confirmed.`
                 : `Confirmed work waits ${HOLD_HOURS} hours before it can be withdrawn.`}
             </p>
           </div>
           <div>
-            <dt>Paid out so far</dt>
+            <dt>Paid to you so far</dt>
             <dd>{formatAmount(purse.withdrawnMinor)}</dd>
             <p className="field__helper">Across {paidJobs} {paidJobs === 1 ? "job" : "jobs"}.</p>
           </div>

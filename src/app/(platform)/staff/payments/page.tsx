@@ -6,10 +6,11 @@ import { PageHead } from "@/components/app/Shell";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireFinance } from "@/lib/session";
+import { refreshPendingPayouts } from "@/lib/monime-payouts";
 import { formatAmount } from "@/lib/money";
 import { METHODS, awaitingPayment, methodLabel, openCases, paymentsFor } from "@/lib/payments";
 import {
-  CHASE_AFTER_DAYS, RELEASE_STATUS_LABEL, openDisputes, openPayoutRequests, pendingReleases, reconcile,
+  CHASE_AFTER_DAYS, RELEASE_STATUS_LABEL, fundsReconciliation, openDisputes, openPayoutRequests, pendingReleases, reconcile,
   releasesFor, unansweredCompletions,
 } from "@/lib/settlement";
 import { FEE_POLICY } from "@/lib/fee";
@@ -64,6 +65,10 @@ export default async function Page({
   const withdrawals = await openPayoutRequests();
   const disputes = await openDisputes();
   const books = await reconcile();
+  // Settles anything Monime has finished but not told us about, so the figures below are current
+  // even when a notice was lost. Does nothing unless automatic payouts are switched on.
+  await refreshPendingPayouts();
+  const purse = await fundsReconciliation();
 
   // A component cannot await inside its own JSX, so every per-row query is answered first.
   const paymentsByRequest = new Map(
@@ -444,6 +449,29 @@ export default async function Page({
               <dt>Owed to providers</dt><dd>{formatAmount(books.payableMinor)}</dd>
               <dt>Owed back to farmers</dt><dd>{formatAmount(books.refundableMinor)}</dd>
               <dt>Platform fees kept</dt><dd>{formatAmount(books.feeMinor)}</dd>
+            </dl>
+
+            {/* The ledger says who is owed what. This says whether the money backing it is
+                actually there. Only money collected through Monime counts on either side: a
+                deposit paid in cash never entered the account, so counting it would report a
+                shortfall every time somebody paid by transfer. */}
+            <h3>Money held at Monime</h3>
+            {purse.problem ? (
+              <p className="notice" role="status">{purse.problem}</p>
+            ) : (
+              <p className={`notice notice--${purse.shortfallMinor > 0 ? "error" : "success"}`} role="status">
+                {purse.shortfallMinor > 0
+                  ? `Short by ${formatAmount(purse.shortfallMinor)}. More is owed to farmers and providers than is held. Stop and investigate.`
+                  : "The balance held covers everything owed to farmers and providers."}
+              </p>
+            )}
+            <dl className="setup__summary">
+              <dt>Collected through Monime</dt><dd>{formatAmount(purse.collectedMinor)}</dd>
+              <dt>Sent out through Monime</dt><dd>{formatAmount(purse.sentMinor)}</dd>
+              <dt>Expected balance</dt><dd>{formatAmount(purse.expectedMinor)}</dd>
+              <dt>Balance Monime reports</dt>
+              <dd>{purse.balanceMinor === null ? "Not known" : formatAmount(purse.balanceMinor)}</dd>
+              <dt>Owed to other people</dt><dd>{formatAmount(purse.obligationsMinor)}</dd>
             </dl>
 
             {books.negativeAccounts.length > 0 ? (

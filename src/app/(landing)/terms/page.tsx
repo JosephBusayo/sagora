@@ -76,7 +76,7 @@ export default function Page() {
           <li>Keeping an accurate record of every quote, agreement, payment and job.</li>
           <li>Checking a provider&rsquo;s business documents before they can receive requests.</li>
           <li>Checking each machine a provider registers before it can be put on a farmer&rsquo;s work.</li>
-          <li>Holding the farmer&rsquo;s payment against the job until the farmer confirms the work.</li>
+          <li>Recording the farmer&rsquo;s payment against the job, and releasing it to nobody until the farmer confirms the work.</li>
           <li>Looking into a concern when one is raised, and deciding it.</li>
         </ul>
         <p>
