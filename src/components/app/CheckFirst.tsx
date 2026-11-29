@@ -5,7 +5,21 @@ import { ZONE } from "@/lib/zone";
 
 type Line = { label: string; value: string };
 
-const text = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
+/**
+ * An element's words, as somebody reads them.
+ *
+ * Anything marked `data-prose-skip` is left out. A tooltip lives inside its field's label so it
+ * sits beside the words it explains, which meant a whole sentence of explanation was being read
+ * back as part of the question here: "Registration or serial numberThe number stamped on the
+ * machine itself…". The label is the question; the hint is an aside.
+ */
+const text = (el: Element | null | undefined) => {
+  if (!el) return "";
+  if (!el.querySelector("[data-prose-skip]")) return (el.textContent ?? "").replace(/\s+/g, " ").trim();
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll("[data-prose-skip]").forEach((n) => n.remove());
+  return (copy.textContent ?? "").replace(/\s+/g, " ").trim();
+};
 
 /** The question a field answers: its own label, or, for a chip or tick box, its group's. */
 function questionOf(el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): string {

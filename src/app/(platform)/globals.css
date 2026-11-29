@@ -1278,6 +1278,33 @@ form.resend { margin: 0; }
 .app__content > .table-card:has(> .empty--card) { flex: 1; min-height: 480px; margin-bottom: 31px; }
 
 /* -------- small markers -------- */
+/* -------- the info icon beside a label, and what it says -------- */
+.hint { position: relative; display: inline-flex; vertical-align: middle; margin-left: 6px; }
+.hint__button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-pill);
+  background: transparent; color: var(--color-placeholder); cursor: pointer;
+}
+.hint__button:hover, .hint__button:focus-visible { color: var(--color-brand); }
+.hint__bubble {
+  position: absolute; bottom: calc(100% + 8px); left: 50%; z-index: 30;
+  width: max-content; max-width: min(260px, 70vw); padding: 10px 12px;
+  transform: translateX(-50%);
+  background: var(--color-text); color: #fff;
+  border-radius: 10px; font: var(--text-helper); text-align: left;
+  /* Hidden without display:none, so a screen reader following aria-describedby still finds it. */
+  opacity: 0; visibility: hidden; transition: opacity .12s ease;
+}
+.hint__bubble--open { opacity: 1; visibility: visible; }
+.hint__bubble::after {
+  content: ""; position: absolute; top: 100%; left: var(--hint-arrow, 50%); margin-left: -5px;
+  border: 5px solid transparent; border-top-color: var(--color-text);
+}
+/* Near the left edge there is no room to centre it, so it hangs from the icon instead. */
+.hint--start .hint__bubble { left: 0; transform: none; }
+.hint--start .hint__bubble::after { left: 14px; }
+@media (prefers-reduced-motion: reduce) { .hint__bubble { transition: none; } }
+
 .field__helper--ok { color: var(--color-brand); }
 .field__helper--ok::before { content: "✓ "; }
 .table__tag { display: block; margin-top: 2px; font: 500 12px/1.3 var(--font-sans); color: var(--color-brand); }
@@ -1729,6 +1756,18 @@ button.chip:hover:not(:disabled) { background: #ececec; }
 .doc-list li { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 .doc-upload { display: grid; gap: 12px; }
 .doc-upload__pick { position: relative; justify-self: start; cursor: pointer; }
+/* -------- setup, in two steps -------- */
+/* The machines block matches the documents block: both are a thing being collected inside the
+   step that asks for it, so they should not look like two different kinds of panel. */
+.setup__machines { display: grid; gap: 12px; margin: 8px 0 24px; padding: 16px;
+  border: 1px solid #eef0e2; border-radius: var(--radius-field); background: #fff; }
+.setup__machines h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.setup__machines .button { justify-self: start; }
+.setup__step-title { margin: 0 0 4px; font: 600 18px/26px var(--font-sans); color: var(--color-title); }
+.setup__unavailable { font: var(--text-helper); color: var(--color-placeholder); }
+.setup__unavailable > summary { cursor: pointer; }
+.setup__unavailable ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+
 .fee-note { margin: 0 0 12px; }
 
 /* UC16: the connection notice, pinned to the top of the screen while it matters. */

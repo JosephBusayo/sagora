@@ -5,6 +5,7 @@ import { today } from "@/components/app/today";
 import { useSafely } from "@/components/app/safely";
 import { FormNotice } from "@/components/app/FormNotice";
 import { useActionState, useEffect, useState } from "react";
+import { StepBars, useSteps } from "@/components/app/Steps";
 import { useFormStatus } from "react-dom";
 import { Field } from "@/components/auth/Field";
 import { sendQuoteAction } from "@/app/(platform)/provider/(app)/requests/quote-actions";
@@ -125,6 +126,18 @@ function wordsToCovers(words: string): string {
     text.includes("transport") || text.includes("haulage") ? "transport" : ""].filter(Boolean).join(",");
 }
 
+/**
+ * Which step each field is on, so a refusal from the server opens the step it happened on.
+ * A stage field is named `stage-<id>-rate`, so those are matched by prefix below.
+ */
+const FIELD_STEP: Record<string, number> = {
+  covers: 0, dailyRate: 0, days: 0, startDate: 0, amount: 0,
+  assetIds: 1, operatorId: 1,
+  note: 2, outsideCommitments: 2, confirmCapacity: 2,
+};
+
+const STEPS = 3;
+
 export function QuoteForm({ requestId, service, stages, existing, assets, operators, responseHours, onDone }: {
   requestId: string; service: string; existing: MyQuote | null;
   /**
@@ -169,6 +182,28 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
   const stageField = (id: string, what: "rate" | "days", fallback: string | undefined): string =>
     stageFigures[`${id}-${what}`] ?? v[`stage-${id}-${what}`] ?? fallback ?? "";
 
+  // Every stage field belongs to the pricing step, whatever the stage is called.
+  const fieldStep = { ...FIELD_STEP, ...Object.fromEntries(Object.keys(e).filter((k) => k.startsWith("stage-")).map((k) => [k, 0])) };
+  const steps = useSteps({ count: STEPS, fieldStep, fieldErrors: e });
+
+  /**
+   * What each step needs before it will let go. Deliberately only the figures the provider
+   * cannot send a quote without — the server checks all of it again, and being nagged about an
+   * optional note on the way past is worse than being refused once at the end.
+   */
+  const checkStep = () => {
+    if (steps.step === 0) {
+      if (pack) return "";
+      if (!rate.trim()) return "Enter your rate for one working day.";
+      if (!days.trim() || Number(days) < 1) return "Enter how many days the work will take.";
+      return "";
+    }
+    if (steps.step === 1 && assets.length > 0 && chosen.size === 0 && !document.querySelector<HTMLInputElement>('input[name="assetIds"]:checked')) {
+      return "Choose the machines you will put on this work.";
+    }
+    return "";
+  };
+
   if (locked) {
     return (
       <div className="quote-summary">
@@ -206,6 +241,8 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
       {existing?.clash ? (
         <p className="notice notice--error" role="alert">{existing.clash} Change the dates or the equipment before the farmer tries to accept.</p>
       ) : null}
+      {/* --------------------------------------------------- step one: the price */}
+      <div className="form-step" hidden={!steps.shown(0)}>
       {/* Joseph, 25 Nov 2026: two boxes instead of a sentence. A farmer comparing two quotes
           could not compare "fuel and operator included" against "we bring diesel"; they can
           compare two ticks. The equipment and the operator are named on the quote already. */}
@@ -300,6 +337,10 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
         </>
       )}
 
+      </div>
+
+      {/* ------------------------------------- step two: the machines and the operator */}
+      <div className="form-step" hidden={!steps.shown(1)}>
       {/* Chosen with the price, not after the farmer has committed: the farmer compares machines
           as well as figures, and the job starts out already carrying them. */}
       <fieldset className={`field quote-assets${e.assetIds ? " field--invalid" : ""}`}>
@@ -349,6 +390,10 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
         ) : <p className="field__helper">They are held for these dates as soon as you send.</p>}
       </div>
 
+      </div>
+
+      {/* ------------------------------------------------ step three: before you send */}
+      <div className="form-step" hidden={!steps.shown(2)}>
       <div className={`field${e.note ? " field--invalid" : ""}`}>
         <label className="field__label" htmlFor="q-note">Anything the farmer should know</label>
         <div className="field__box" style={{ height: "auto", alignItems: "flex-start" }}>
@@ -398,11 +443,20 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
           ? `Your current quote expires ${existing.expiresAtLabel}.`
           : "If the farmer does not answer by then, the quote cannot be accepted and everything is free again."}
       </p>
+      </div>
+
+      {steps.stepError ? <p className="notice notice--error" role="alert">{steps.stepError}</p> : null}
       {state.error ? <p className="notice notice--error" role="alert">{state.error}</p> : null}
       <FormNotice state={state} />
+
+      <StepBars step={steps.step} count={STEPS} />
       <div className="form-actions">
-        <button type="button" className="button button--soft" onClick={onDone}>Close</button>
-        <Submit label={existing ? "Replace quote" : "Send a quote"} />
+        <button type="button" className="button button--soft" onClick={steps.first ? onDone : steps.back}>
+          {steps.first ? "Close" : "Back"}
+        </button>
+        {steps.last
+          ? <Submit label={existing ? "Replace quote" : "Send a quote"} />
+          : <button type="button" className="button" onClick={() => steps.next(checkStep)}>Continue</button>}
       </div>
     </form>
   );

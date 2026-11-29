@@ -14,6 +14,7 @@ import type { FormState } from "@/lib/auth-flows";
 import type { AssetView } from "./EquipmentList";
 import { MachinePhotos } from "./MachinePhotos";
 import { clearDraft, restoreDraft, saveDraft } from "@/components/app/draft";
+import { StepBars, useSteps } from "@/components/app/Steps";
 
 type Option = { id: string; label: string };
 
@@ -76,7 +77,6 @@ export function AssetModal({ asset, kinds, services, availability, serialStates,
   onClose: () => void;
 }) {
   const [state, action] = useActionState(useSafely(saveAsset), {} as FormState);
-  const [step, setStep] = useState(0);
   // Which specifications to ask for depends on the kind, so the form follows the select.
   const [kind, setKind] = useState(asset?.kind ?? "");
   // The size within that kind, and what the machine can be fitted with: both follow the kind,
@@ -89,13 +89,14 @@ export function AssetModal({ asset, kinds, services, availability, serialStates,
   // default — a provider has to say which.
   const [ownership, setOwnership] = useState(asset?.ownership ?? "");
   const [serialStatus, setSerialStatus] = useState<string>(asset?.serialStatus ?? "recorded");
-  const [stepError, setStepError] = useState("");
   const ref = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const close = useModal(ref, onClose);
   const done = Boolean(state.notice);
   const editing = Boolean(asset);
   const e = state.fieldErrors ?? {};
+  const steps = useSteps({ count: 3, fieldStep: STEP_OF, fieldErrors: e, single: editing });
+  const { step, stepError } = steps;
   const v = state.values ?? {};
   const val = (k: string, fallback = "") => v[k] ?? fallback;
 
@@ -106,23 +107,15 @@ export function AssetModal({ asset, kinds, services, availability, serialStates,
     }
   }, [done, onClose]);
 
-  // A server error sends you back to the first step that has one.
-  const firstBad = Object.keys(e).map((k) => STEP_OF[k] ?? 0).sort()[0];
-  useEffect(() => {
-    if (firstBad !== undefined) setStep(firstBad); // eslint-disable-line react-hooks/set-state-in-effect
-  }, [state, firstBad]);
-
   // Moving on checks only what this step asks for; the server checks it all again.
-  const next = () => {
+  const next = () => steps.next(() => {
     const fd = new FormData(form.current!);
-    const missing = step === 0
+    return step === 0
       ? (!fd.get("kind") ? "Choose the equipment type" : !String(fd.get("brand") ?? "").trim() ? "Enter the brand" : !String(fd.get("model") ?? "").trim() ? "Enter the model" : "")
       : fd.getAll("services").length === 0 ? "Choose what this equipment is used for" : "";
-    setStepError(missing);
-    if (!missing) setStep(step + 1);
-  };
+  });
 
-  const shown = (n: number) => editing || step === n;
+  const shown = steps.shown;
   const legacyBrand = asset && !asset.brand && !asset.model ? asset.name : asset?.brand ?? "";
 
   /**
@@ -202,7 +195,8 @@ export function AssetModal({ asset, kinds, services, availability, serialStates,
                 committing this exact machine, so it has to be identifiable. */}
             <Field name="identifier" label="Registration or serial number" placeholder="Tells two identical pieces of equipment apart"
               required={serialStatus === "recorded"}
-              defaultValue={val("identifier", asset?.identifier ?? "")} error={e.identifier} />
+              defaultValue={val("identifier", asset?.identifier ?? "")} error={e.identifier}
+              hint="The number stamped on the machine itself, or its plate. Sagora uses it to tell two identical machines apart and to check the same machine is not registered twice by two businesses." />
 
             {/* "Missing or unreadable machine serials permit draft saving and review only."
                 Saying so is allowed; it just means the machine cannot be quoted until somebody at
@@ -223,7 +217,8 @@ export function AssetModal({ asset, kinds, services, availability, serialStates,
             </div>
 
             <Field name="assetRef" label="Your own reference for it (optional)" placeholder="eg: FFSL-014"
-              required={false} defaultValue={val("assetRef", asset?.assetRef ?? "")} error={e.assetRef} />
+              required={false} defaultValue={val("assetRef", asset?.assetRef ?? "")} error={e.assetRef}
+              hint="Whatever you already call this machine in your own records — a yard number, a fleet code, a nickname. Sagora shows it back to you on jobs and reports so you can recognise the machine at a glance. Nobody outside your business sees it." />
 
             {/* Owned or Leased with no default, per the handover. On an edit the existing value is
                 posted by the hidden field above, so this only appears when registering. */}
@@ -364,14 +359,10 @@ export function AssetModal({ asset, kinds, services, availability, serialStates,
           {state.error ? <p className="notice notice--error" role="alert">{state.error}</p> : null}
           <FormNotice state={state} />
 
-          {!editing ? (
-            <div className="steps" aria-label={`Step ${step + 1} of 3`}>
-              {[0, 1, 2].map((n) => <span key={n} className={`steps__bar${n <= step ? " steps__bar--on" : ""}`} />)}
-            </div>
-          ) : null}
+          {!editing ? <StepBars step={step} count={3} /> : null}
 
           <div className="form-actions">
-            <button type="button" className="button button--soft" onClick={step > 0 && !editing ? () => setStep(step - 1) : onClose}>
+            <button type="button" className="button button--soft" onClick={step > 0 && !editing ? steps.back : onClose}>
               {step > 0 && !editing ? "Back" : "Cancel"}
             </button>
             {editing || step === 2

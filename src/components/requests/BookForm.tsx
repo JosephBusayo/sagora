@@ -8,6 +8,7 @@ import { useFormStatus } from "react-dom";
 import Link from "next/link";
 import { bookAsGuest, bookService, type BookState } from "@/app/(platform)/farmer/book/actions";
 import { Field } from "@/components/auth/Field";
+import { StepBars } from "@/components/app/Steps";
 import { CROP_READINESS, LAND_ACCESS, LAND_CLEARANCE, LAND_CONDITION, LAND_TYPE, asksHarvestDetails, extraDetails, landLabel, needsCrop } from "@/lib/land";
 import { chiefdomsOf } from "@/lib/chiefdoms";
 import { inFieldOrder, serviceLabelOf } from "@/lib/catalogue";
@@ -339,6 +340,12 @@ export function BookForm({ services, districts, service = "", requestId, initial
       )}
 
       {state.error ? <p className="notice notice--error" role="alert">{state.error}</p> : null}
+
+      {/* The same three bars as Add machine and the quote form. Only the look is shared: these
+          steps are real submits carrying their answers in hidden fields, so the form still works
+          with JavaScript switched off, and that is worth more to a farmer on a bad connection
+          than showing and hiding fields in the browser would be. */}
+      <StepBars step={step - 1} count={3} />
       <div className="form-actions book__actions">
         {step === 3 ? (
           <button type="submit" name="back" value="1" formNoValidate className="button button--soft">Edit details</button>
