@@ -778,6 +778,10 @@ a.topbar__round:hover, a.topbar__user:hover { background: var(--color-hover); te
 /* Pay now: the button on its own line under the payment status, with its note beneath. */
 .pay-online { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 14px 0 6px; }
 .pay-online .button { min-width: 220px; }
+/* Part payment beside full payment, each naming its own amount. They wrap on a phone rather
+   than squeezing two sums onto one line, where neither would be readable. */
+.pay-online__choices { display: flex; flex-wrap: wrap; gap: 12px; width: 100%; }
+.pay-online__choices .button { flex: 1 1 220px; }
 .quote-card__head p { margin: 0; color: var(--color-text-muted); font: var(--text-helper); }
 .quote-card__price { margin: 0; font: 600 20px/1.2 var(--font-sans); color: var(--color-brand); white-space: nowrap; }
 .quote-form { max-width: none; }

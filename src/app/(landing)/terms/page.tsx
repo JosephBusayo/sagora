@@ -144,8 +144,11 @@ export default function Page() {
 
       <Section title="Deposits and part payments">
         <p>
-          A booking confirms once at least <strong>{DEPOSIT_POLICY.percent}%</strong> of the total has
-          been received. A farmer may pay that, more, or the whole amount.
+          A booking confirms once <strong>{DEPOSIT_POLICY.percent}% of the provider&rsquo;s price
+          and all of Sagora&rsquo;s service fee</strong> have been received. The provider is the
+          one waiting for the rest, so it is their price that is split; the service fee is not
+          part of that arrangement and is charged in full either way. A farmer may pay that,
+          more, or the whole amount.
         </p>
         <p>
           What has been paid and what is still owed is shown on the request throughout. The

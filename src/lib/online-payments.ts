@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "./db";
 import { logError } from "./log";
 import { MonimeError, createCheckoutSession, getCheckoutSession, monimeTestMode } from "./monime";
-import { bookingFor, fundsFor, recordPayment } from "./payments";
+import { bookingFor, depositOutstanding, fundsFor, recordPayment } from "./payments";
 import { jobForRequest } from "./jobs";
 import { tellBooked } from "./payment-notices";
 import { agreementFor } from "./quotes";
@@ -30,7 +30,18 @@ const REUSE_MS = 20 * 60_000;
 
 export type Started = { ok: true; redirectUrl: string } | { ok: false; reason: string };
 
-export async function startCheckout(farmerId: string, requestId: string, back = `/farmer/requests/${requestId}/paid`): Promise<Started> {
+/**
+ * How much of the bill this checkout is for.
+ *
+ * Two choices, not a box to type an amount into: the part that confirms the booking, or all of
+ * it. The amount is worked out here from the agreement and what has already arrived, never taken
+ * from the form — a number posted by a browser is a number somebody can change.
+ */
+export type Share = "deposit" | "full";
+
+export async function startCheckout(
+  farmerId: string, requestId: string, back = `/farmer/requests/${requestId}/paid`, share: Share = "full",
+): Promise<Started> {
   const request = await getById(requestId);
   if (!request || !ownedBy(request, farmerId)) return { ok: false, reason: "That request was not found." };
   const agreement = await agreementFor(requestId);
@@ -40,11 +51,20 @@ export async function startCheckout(farmerId: string, requestId: string, back = 
   const job = await jobForRequest(requestId);
   if (!job?.startDate || !job.assetIds.length) return { ok: false, reason: "You can pay once the provider has scheduled the work." };
   // The farmer pays the provider's price plus Sagora's fee, so that is what Monime collects.
-  const due = agreement.farmerTotalMinor - (await fundsFor(requestId));
+  const received = await fundsFor(requestId);
+  const due = agreement.farmerTotalMinor - received;
   if (due <= 0) return { ok: false, reason: "The full amount has already been received." };
 
+  // A part payment is what is still needed to reach the deposit, which is what confirms the
+  // booking. Once that is in there is no part left to pay — only the balance.
+  const part = depositOutstanding(agreement.amountMinor, agreement.feeMinor, received);
+  const amount = share === "deposit" ? Math.min(part, due) : due;
+  if (amount <= 0) {
+    return { ok: false, reason: "The part payment is already in. Pay the balance when you are ready." };
+  }
+
   const recent = await db.get(`SELECT * FROM monime_checkout WHERE request_id=? AND status='pending' AND amount_minor=? AND created_at >= ?
-       ORDER BY created_at DESC LIMIT 1`, requestId, due, new Date(Date.now() - REUSE_MS).toISOString()) as Row | undefined;
+       ORDER BY created_at DESC LIMIT 1`, requestId, amount, new Date(Date.now() - REUSE_MS).toISOString()) as Row | undefined;
   // Only while Monime still has it open: one the farmer cancelled must not be handed back.
   if (recent) {
     try {
@@ -64,7 +84,7 @@ export async function startCheckout(farmerId: string, requestId: string, back = 
       name: `Sagora ${request.reference}`,
       reference: request.reference,
       itemName: `${serviceLabel(request.service)} for ${request.reference}`,
-      amountMinor: due,
+      amountMinor: amount,
       successUrl: `${site}${back}?checkout=${id}`,
       cancelUrl: `${site}${back}?checkout=${id}`,
       metadata: { requestId, checkoutId: id },
@@ -84,7 +104,7 @@ export async function startCheckout(farmerId: string, requestId: string, back = 
   }
   const now = new Date().toISOString();
   await db.run(`INSERT INTO monime_checkout (id, request_id, session_id, amount_minor, test_mode, status, redirect_url, created_by, created_at, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?)`, id, requestId, session.id, due, monimeTestMode() ? 1 : 0, "pending", session.redirectUrl, farmerId, now, now);
+     VALUES (?,?,?,?,?,?,?,?,?,?)`, id, requestId, session.id, amount, monimeTestMode() ? 1 : 0, "pending", session.redirectUrl, farmerId, now, now);
   return { ok: true, redirectUrl: session.redirectUrl };
 }
 

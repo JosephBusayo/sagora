@@ -842,6 +842,32 @@ console.log("\nTranscribing a voice note is capped per caller");
   await ok("and a row with no address counts against nobody", Number(blank.n) === 0);
 }
 
+
+// ---------------------------------------------------------------- part payment or full
+// Karim, 29 November 2026: the farmer chooses between the part that confirms the booking and
+// the whole bill, with both amounts written on the buttons. The part is half the provider's
+// price plus **all** of Sagora's fee — the waiting is the provider's, so the halving is the
+// provider's too. His own example: a Le 5,000 job with a Le 280 fee takes Le 2,780, not
+// Le 2,640. And it is that figure less whatever has already arrived, so nobody is asked twice
+// for the same money.
+{
+  const { depositRequired, depositOutstanding } = await import("../src/lib/payments");
+  const price = 500_000;  // Le 5,000 to the provider
+  const fee = 28_000;     // Le 280 to Sagora
+  console.log("\nThe farmer is offered a part payment beside a full one");
+  await ok("Karim's example: Le 5,000 and a Le 280 fee needs Le 2,780", depositRequired(price, fee) === 278_000);
+  await ok("not half of the two added together", depositRequired(price, fee) !== Math.ceil((price + fee) / 2));
+  await ok("the fee is charged in full, whichever button is pressed",
+    depositRequired(price, fee) - depositRequired(price, 0) === fee);
+  await ok("with nothing paid, the part is the whole deposit", depositOutstanding(price, fee, 0) === 278_000);
+  await ok("what is already in comes off it", depositOutstanding(price, fee, 100_000) === 178_000);
+  await ok("once it is met there is no part left to pay", depositOutstanding(price, fee, 278_000) === 0);
+  await ok("and overpaying never asks for a negative amount", depositOutstanding(price, fee, 400_000) === 0);
+  await ok("an odd price rounds the half up, never down", depositRequired(333, 0) === 167);
+  await ok("a free job still needs something to confirm against", depositRequired(0, 0) === 1);
+}
+
+
 console.log(`\n${checks - fail.length}/${checks} checks passed.`);
 if (fail.length) {
   console.log(`\nFailures:\n${fail.map((f) => `  - ${f}`).join("\n")}`);

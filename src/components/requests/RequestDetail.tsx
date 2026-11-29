@@ -18,7 +18,7 @@ import { acceptQuoteAction, declineQuoteAction } from "@/app/(platform)/farmer/r
 import { cancelRequest } from "@/app/(platform)/farmer/book/actions";
 import { confirmDeliveryAction, raiseConcernAction } from "@/app/(platform)/farmer/requests/job-actions";
 import { JOB_STATUS_LABEL, jobForRequest, type JobStatus } from "@/lib/jobs";
-import { bookingFor, methodLabel, paymentsFor } from "@/lib/payments";
+import { bookingFor, depositOutstanding, methodLabel, paymentsFor } from "@/lib/payments";
 import { releasesFor } from "@/lib/settlement";
 import { Icon } from "@/components/app/Icon";
 import { landSize } from "@/lib/land-size";
@@ -170,6 +170,8 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
   ].filter(Boolean) as string[];
   const refunds = (await releasesFor(id)).filter((r) => r.kind === "refund" && r.status !== "void");
   const due = agreement ? agreement.farmerTotalMinor - received : 0;
+  // What is still needed to hold the dates: half the bill, less whatever has already arrived.
+  const partDue = agreement ? depositOutstanding(agreement.amountMinor, agreement.feeMinor, received) : 0;
   // Read from the clock rather than from a swept column, so the screen is right the moment it
   // becomes right rather than after the nightly sweep has been round.
   const overdue = agreement ? paymentOverdue(agreement) : false;
@@ -349,8 +351,24 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
           scheduled ? (
             <form action={payOnlineAction} className="pay-online">
               <input type="hidden" name="requestId" value={request.id} />
-              <PendingButton className="button">Pay {formatAmount(due)} now</PendingButton>
+              {/* Two choices side by side, each saying what it will actually take. A part
+                  payment is what is still needed to confirm the booking — half the bill, less
+                  anything already in — so it is only offered while there is a part left to pay
+                  and it is less than the whole. */}
+              <div className="pay-online__choices">
+                {partDue > 0 && partDue < due ? (
+                  <PendingButton className="button button--soft" name="share" value="deposit">
+                    Part payment {formatAmount(partDue)}
+                  </PendingButton>
+                ) : null}
+                <PendingButton className="button" name="share" value="full">
+                  {partDue > 0 && partDue < due ? "Full payment" : "Pay"} {formatAmount(due)}
+                </PendingButton>
+              </div>
               <p className="field__helper">
+                {partDue > 0 && partDue < due
+                  ? `Your dates are held once ${formatAmount(partDue)} is in. The rest stays owed until you pay it. `
+                  : ""}
                 Pay by mobile money, card or bank on Monime&apos;s secure page.
                 {monimeTestMode() ? " Test mode: no real money moves." : ""}
               </p>

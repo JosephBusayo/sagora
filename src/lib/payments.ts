@@ -33,9 +33,28 @@ import { getById as getRequest } from "./requests";
  */
 export const DEPOSIT_POLICY = { percent: 50 };
 
-/** The least that must be held for a booking to confirm. Always at least 1 minor unit. */
-export const depositRequired = (agreedMinor: number): number =>
-  Math.max(1, Math.ceil((agreedMinor * DEPOSIT_POLICY.percent) / 100));
+/**
+ * The least that must be held for a booking to confirm.
+ *
+ * Half the provider's price, plus **all** of Sagora's fee (Karim, 29 November 2026). The split is
+ * between the farmer and the provider — it is the provider who waits for the rest of their money
+ * — and Sagora's fee is not part of that arrangement, so it is not halved with it. A Le 5,000 job
+ * with a Le 280 fee takes Le 2,780 to confirm, not Le 2,640.
+ *
+ * Always at least 1 minor unit, so a free job still needs something to confirm against.
+ */
+export const depositRequired = (serviceMinor: number, feeMinor: number): number =>
+  Math.max(1, Math.ceil((serviceMinor * DEPOSIT_POLICY.percent) / 100)) + feeMinor;
+
+/**
+ * What is still needed to reach the deposit, given what has already arrived. Zero once it is met.
+ *
+ * The farmer is offered a part payment and a full one side by side, and this is the part: the
+ * deposit less whatever is already in. Somebody who has paid a quarter is offered the next
+ * quarter, not another half.
+ */
+export const depositOutstanding = (serviceMinor: number, feeMinor: number, receivedMinor: number): number =>
+  Math.max(0, depositRequired(serviceMinor, feeMinor) - receivedMinor);
 
 export const METHODS = [
   { id: "mobile_money", label: "Mobile money" },
@@ -165,8 +184,9 @@ export async function recordPayment(staffId: string, input: RecordInput): Promis
     if (held > agreement.farmerTotalMinor) {
       await openCase(t, input.requestId, "overpaid", `${formatAmount(held)} received against ${formatAmount(agreement.farmerTotalMinor)} agreed.`);
     }
-    // Half of what the farmer owes, fee included — they are paying one total, not two bills.
-    const required = depositRequired(agreement.farmerTotalMinor);
+    // Half the provider's price and the whole of Sagora's fee: the half is what the provider
+    // agrees to wait for, and the fee is not theirs to wait for.
+    const required = depositRequired(agreement.amountMinor, agreement.feeMinor);
     if (held < required) {
       return {
         ok: true,
