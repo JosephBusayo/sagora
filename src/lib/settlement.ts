@@ -6,6 +6,7 @@ import { account, balance, post, reverse } from "./ledger";
 import { agreementFor } from "./quotes";
 import { jobForRequest } from "./jobs";
 import { bookingFor } from "./payments";
+import { fundsAccount, getFinancialAccount, monimeConfigured } from "./monime";
 
 /**
  * Money going out: payouts to providers and refunds to farmers.
@@ -21,27 +22,56 @@ import { bookingFor } from "./payments";
  */
 
 /**
- * The pilot fee policy from the brief: 10%, waived for a provider's first 20 paid jobs. Joseph
- * approved it on 6 Nov 2026 (§6.3 asked for the policy to be signed off before any fee is taken).
- * Setting `approved` back to false stops the fee without touching anything already paid.
+ * How a release splits the money held against a job.
+ *
+ * Reversed on 23 November 2026 to follow Karim's handover. The fee used to be taken out of the
+ * provider's payout, and it is now added to the farmer's total instead (see lib/fee.ts), so the
+ * provider receives the price they quoted and Sagora's share comes from the extra the farmer paid.
+ * The first-twenty-jobs waiver went with it: there is nothing to waive on the provider's side any
+ * more, and the farmer is shown the fee on every quote from the first one.
+ *
+ * The ledger posting is unchanged, because the identity it relies on still holds:
+ * `gross = fee + net`. Only the three numbers differ — gross is now what the farmer paid rather
+ * than what the provider quoted.
+ *
+ * On a partial payment the two shares move together. A farmer who has paid half of 2,200 has paid
+ * half the service and half the fee, so a payout prepared against it carries 1,000 to the provider
+ * and 100 to Sagora. The fee rounds down, so a rounding remainder always favours the provider.
  */
-export const FEE_POLICY = { approved: true, pilotPercent: 10, freeJobs: 20 };
+export type Split = { grossMinor: number; feeMinor: number; netMinor: number };
 
-/** The fee on one release. Rounds down to whole minor units so the provider is never short-paid. */
-export function feeFor(grossMinor: number, completedJobsSoFar: number): number {
-  if (!FEE_POLICY.approved) return 0;
-  if (completedJobsSoFar < FEE_POLICY.freeJobs) return 0;
-  return Math.floor((grossMinor * FEE_POLICY.pilotPercent) / 100);
+export function splitHeld(heldMinor: number, agreement: { amountMinor: number; feeMinor: number }): Split {
+  const total = agreement.amountMinor + agreement.feeMinor;
+  const gross = Math.max(0, Math.min(heldMinor, total));
+  if (total <= 0 || gross <= 0) return { grossMinor: gross, feeMinor: 0, netMinor: gross };
+  const fee = Math.floor((gross * agreement.feeMinor) / total);
+  return { grossMinor: gross, feeMinor: fee, netMinor: gross - fee };
 }
 
-export type Destination = { method: string; accountName: string; accountRef: string; bank: string; updatedAt: string };
+/**
+ * The mobile money networks a payout can be sent to.
+ *
+ * The two Sierra Leone networks Monime can address. Stored as the id, shown as the label, and
+ * mapped to Monime's own provider code at the point of sending — see lib/monime-payouts.ts.
+ * Sagora does not keep Monime's codes in the database, because they are Monime's to change.
+ */
+export const NETWORKS = [
+  { id: "orange_money", label: "Orange Money" },
+  { id: "afrimoney", label: "Afrimoney" },
+] as const;
+
+export const networkLabel = (id: string) => NETWORKS.find((n) => n.id === id)?.label ?? "";
+export const isNetwork = (id: string) => NETWORKS.some((n) => n.id === id);
+
+export type Destination = { method: string; accountName: string; accountRef: string; bank: string; network: string; updatedAt: string };
 
 export async function destinationFor(businessId: string): Promise<Destination | null> {
   const r = await db.get("SELECT * FROM payout_destination WHERE business_id=?", businessId) as
-    | { method: string; account_name: string; account_ref: string; bank: string; updated_at: string }
+    | { method: string; account_name: string; account_ref: string; bank: string; network: string | null; updated_at: string }
     | undefined;
   return r
-    ? { method: r.method, accountName: r.account_name, accountRef: r.account_ref, bank: r.bank, updatedAt: r.updated_at }
+    ? { method: r.method, accountName: r.account_name, accountRef: r.account_ref, bank: r.bank,
+        network: r.network ?? "", updatedAt: r.updated_at }
     : null;
 }
 
@@ -53,6 +83,11 @@ export async function destinationFor(businessId: string): Promise<Destination | 
 export async function setDestination(businessId: string, actorId: string, input: Omit<Destination, "updatedAt">): Promise<Outcome> {
   if (!input.accountName.trim()) return { ok: false, reason: "Enter the name on the account." };
   if (!input.accountRef.trim()) return { ok: false, reason: "Enter the number the money should go to." };
+  // Monime needs the network named to send to a wallet, and the front of the form asks for it.
+  // Checked here too, because this is the only way a row gets written.
+  if (input.method === "mobile_money" && !isNetwork(input.network)) {
+    return { ok: false, reason: "Choose the mobile money network the number is on." };
+  }
 
   await db.tx(async (t) => {
     const approved = (await t.all("SELECT id, owed_txn FROM release WHERE kind='payout' AND beneficiary=? AND status='approved'", businessId)) as { id: string; owed_txn: string | null }[];
@@ -60,11 +95,13 @@ export async function setDestination(businessId: string, actorId: string, input:
       if (r.owed_txn) await reverse(r.owed_txn, "Payout destination changed, approval withdrawn", t);
       await t.run("UPDATE release SET status='prepared', approved_by=NULL, approved_at=NULL, owed_txn=NULL WHERE id=?", r.id);
     }
-    await t.run(`INSERT INTO payout_destination (business_id, method, account_name, account_ref, bank, updated_by, updated_at)
-       VALUES (?,?,?,?,?,?,?)
+    await t.run(`INSERT INTO payout_destination (business_id, method, account_name, account_ref, bank, network, updated_by, updated_at)
+       VALUES (?,?,?,?,?,?,?,?)
        ON CONFLICT(business_id) DO UPDATE SET
          method=excluded.method, account_name=excluded.account_name, account_ref=excluded.account_ref,
-         bank=excluded.bank, updated_by=excluded.updated_by, updated_at=excluded.updated_at`, businessId, input.method, input.accountName.trim(), input.accountRef.trim(), input.bank.trim(), actorId, new Date().toISOString());
+         bank=excluded.bank, network=excluded.network, updated_by=excluded.updated_by, updated_at=excluded.updated_at`,
+      businessId, input.method, input.accountName.trim(), input.accountRef.trim(), input.bank.trim(),
+      input.method === "mobile_money" ? input.network : "", actorId, new Date().toISOString());
   });
   await audit(actorId, "payout.destination", businessId, input.method);
   return { ok: true };
@@ -156,8 +193,32 @@ export const paidJobCount = async (businessId: string): Promise<number> => {
 };
 
 /**
+ * How long after the farmer confirms the work before the money can leave.
+ *
+ * Joseph, 25 Nov 2026. Measured from `job.confirmed_at` — the moment the farmer accepted the
+ * work — and deliberately not from the provider marking it finished, which is the provider's
+ * own say-so and is not the event being waited on. It gives either side a day to raise
+ * something that only became obvious afterwards.
+ */
+export const HOLD_HOURS = 24;
+
+/** When the money against a confirmed job becomes payable, or null if it is not confirmed. */
+export function releasableAt(confirmedAt: string | null): string | null {
+  if (!confirmedAt) return null;
+  const at = Date.parse(confirmedAt);
+  return Number.isFinite(at) ? new Date(at + HOLD_HOURS * 3600_000).toISOString() : null;
+}
+
+/** Whether the holding period on a confirmed job has run out yet. */
+export const holdElapsed = (confirmedAt: string | null, now = new Date()): boolean => {
+  const at = releasableAt(confirmedAt);
+  return at !== null && now.toISOString() >= at;
+};
+
+/**
  * Prepares a payout. The provider gets paid once the farmer has confirmed the work — not when the
- * provider reports it, and never while a concern is open.
+ * provider reports it, never while a concern is open, and not until the holding period that
+ * starts at the farmer's confirmation has run out.
  */
 export async function preparePayout(preparerId: string, requestId: string): Promise<Outcome<string>> {
   const agreement = await agreementFor(requestId);
@@ -170,6 +231,22 @@ export async function preparePayout(preparerId: string, requestId: string): Prom
   if (job.status !== "completed") {
     return { ok: false, reason: "The farmer has not confirmed delivery yet. A reported job is not a confirmed one." };
   }
+  // The holding period, read from the clock rather than from a swept column, so it is right the
+  // moment it becomes right. Checked here because this is the one door the money leaves by.
+  //
+  // A dispute Sagora has already decided in the provider's favour does not wait again: the day
+  // exists so that a farmer who confirmed too quickly can still speak up, and a farmer who
+  // disputed and was heard has had rather more than a day's say. The resolution is the event,
+  // not the confirmation it writes.
+  const adjudicated = await db.get(
+    "SELECT 1 AS yes FROM audit_log WHERE entity_id=? AND action='dispute.release' LIMIT 1", requestId);
+  if (!adjudicated && !holdElapsed(job.confirmedAt)) {
+    const at = releasableAt(job.confirmedAt);
+    return {
+      ok: false,
+      reason: `The farmer confirmed this work less than ${HOLD_HOURS} hours ago. It can be paid out from ${at?.slice(0, 16).replace("T", " ")} UTC.`,
+    };
+  }
 
   const held = await balance(account.funds(requestId));
   if (held <= 0) return { ok: false, reason: "No money is held against this job." };
@@ -178,12 +255,13 @@ export async function preparePayout(preparerId: string, requestId: string): Prom
     | { name: string }
     | undefined;
 
-  const gross = Math.min(held, agreement.amountMinor);
-  const fee = feeFor(gross, await paidJobCount(agreement.businessId));
+  // The farmer's total, not the provider's price: the fee they paid on top is part of this money
+  // and has to leave the funds account too, or it would sit there for ever.
+  const { grossMinor: gross, feeMinor: fee, netMinor: net } = splitHeld(held, agreement);
   const id = randomUUID();
   try {
     await db.run(`INSERT INTO release (id, kind, request_id, beneficiary, beneficiary_label, gross_minor, fee_minor, net_minor, prepared_by, prepared_at)
-       VALUES (?,'payout',?,?,?,?,?,?,?,?)`, id, requestId, agreement.businessId, business?.name ?? "Provider", gross, fee, gross - fee, preparerId, new Date().toISOString());
+       VALUES (?,'payout',?,?,?,?,?,?,?,?)`, id, requestId, agreement.businessId, business?.name ?? "Provider", gross, fee, net, preparerId, new Date().toISOString());
   } catch {
     return { ok: false, reason: "A payout for this job has already been prepared." };
   }
@@ -192,9 +270,27 @@ export async function preparePayout(preparerId: string, requestId: string): Prom
 }
 
 /** Prepares a refund to the farmer, up to the money still held against the job. */
-export async function prepareRefund(preparerId: string, requestId: string, amountMinor: number, reason: string): Promise<Outcome<string>> {
+export async function prepareRefund(
+  preparerId: string, requestId: string, amountMinor: number, reason: string,
+  /**
+   * The machine this refund is about, when it is about one.
+   *
+   * "Net of fees and attributable refunds" (A14). A refund caused by the plough that broke and left
+   * half the field undone belongs to that plough, and attributing it is the difference between a
+   * per-machine report that explains a loss and one that smears it across the fleet. Left out, the
+   * refund is the job's and is divided by the same allocation as the earnings.
+   */
+  equipmentId = "",
+): Promise<Outcome<string>> {
   if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) return { ok: false, reason: "Enter an amount to refund." };
   if (!reason.trim()) return { ok: false, reason: "Say why this is being refunded." };
+  if (equipmentId) {
+    // Only a machine actually on the job, so a refund cannot be attributed to equipment that was
+    // never there — which would make one machine's report wrong and leave the job's total short.
+    const onJob = await db.get(`SELECT 1 AS x FROM job_asset a JOIN job j ON j.id = a.job_id
+         WHERE j.request_id=? AND a.equipment_id=?`, requestId, equipmentId);
+    if (!onJob) return { ok: false, reason: "That machine was not on this job, so the refund cannot be put against it." };
+  }
 
   const held = await balance(account.funds(requestId));
   if (amountMinor > held) {
@@ -206,8 +302,8 @@ export async function prepareRefund(preparerId: string, requestId: string, amoun
 
   const id = randomUUID();
   try {
-    await db.run(`INSERT INTO release (id, kind, request_id, beneficiary, beneficiary_label, gross_minor, net_minor, reason, prepared_by, prepared_at)
-       VALUES (?,'refund',?,?,?,?,?,?,?,?)`, id, requestId, farmer?.email ?? "", farmer?.name ?? "Farmer", amountMinor, amountMinor, reason.trim(), preparerId, new Date().toISOString());
+    await db.run(`INSERT INTO release (id, kind, request_id, beneficiary, beneficiary_label, gross_minor, net_minor, reason, equipment_id, prepared_by, prepared_at)
+       VALUES (?,'refund',?,?,?,?,?,?,?,?,?)`, id, requestId, farmer?.email ?? "", farmer?.name ?? "Farmer", amountMinor, amountMinor, reason.trim(), equipmentId, preparerId, new Date().toISOString());
   } catch {
     return { ok: false, reason: "A refund for this job is already in progress." };
   }
@@ -269,7 +365,10 @@ export async function reviseAmount(actorId: string, id: string, amountMinor: num
   if (release.status === "void") return { ok: false, reason: "That release was cancelled." };
   if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) return { ok: false, reason: "Enter an amount." };
 
-  const fee = release.kind === "payout" ? feeFor(amountMinor, await paidJobCount(release.beneficiary)) : 0;
+  // A revised payout is still a slice of the same agreement, so the fee keeps the same proportion
+  // the farmer actually paid. A refund carries no fee.
+  const agreement = release.kind === "payout" ? await agreementFor(release.requestId) : null;
+  const fee = agreement ? splitHeld(amountMinor, agreement).feeMinor : 0;
   await db.tx(async (t) => {
     // An approved release already posted what it owes; undo that posting before the amount moves.
     if (release.status === "approved") {
@@ -434,6 +533,76 @@ export async function reconcile(): Promise<Reconciliation> {
   };
 }
 
+/**
+ * Does the money Monime is holding for Sagora cover what Sagora owes other people?
+ *
+ * The ledger has always said who is owed what. This answers the other half: whether the balance
+ * backing those debts is actually there. Sagora is the debtor — `payable:<businessId>` means
+ * "money Sagora owes this provider", not "money the provider holds" — so nothing here changes
+ * who owns what. It checks that the promise is funded.
+ *
+ * Only money that came in through Monime is counted, on both sides. A deposit handed over in
+ * cash or sent by bank transfer never entered the funds account, so including it would report a
+ * shortfall every time somebody paid by transfer. `expectedMinor` is therefore what Monime
+ * collected minus what Monime has sent out of that account, and the live balance should equal it.
+ *
+ * `shortfallMinor` above zero is the only alarming outcome: more is owed than is held. A
+ * difference the other way is ordinary — Sagora's own fee income sits in the same account until
+ * it is swept to Main.
+ */
+export type FundsReconciliation = {
+  /** Null when no funds account is configured, which means collections land in Monime's Main. */
+  accountId: string | null;
+  /** Null when Monime could not be reached, or no account is set. */
+  balanceMinor: number | null;
+  collectedMinor: number;
+  sentMinor: number;
+  expectedMinor: number;
+  obligationsMinor: number;
+  shortfallMinor: number;
+  problem: string | null;
+};
+
+export async function fundsReconciliation(): Promise<FundsReconciliation> {
+  const sumLike = async (prefix: string) => {
+    const row = (await db.get("SELECT COALESCE(SUM(amount_minor),0) AS total FROM ledger_entry WHERE account LIKE ?", `${prefix}%`)) as { total: number };
+    return Number(row.total);
+  };
+  const collected = (await db.get("SELECT COALESCE(SUM(amount_minor),0) AS n FROM payment WHERE source='monime'")) as { n: number };
+  const sent = (await db.get("SELECT COALESCE(SUM(net_minor),0) AS n FROM release WHERE status='paid' AND method='monime'")) as { n: number };
+  const collectedMinor = Number(collected?.n ?? 0);
+  const sentMinor = Number(sent?.n ?? 0);
+  const expectedMinor = collectedMinor - sentMinor;
+
+  // What Sagora owes other people: held against unfinished jobs, approved and waiting to be
+  // sent, and owed back to farmers. Sagora's own fee is not somebody else's money.
+  const obligationsMinor = (await sumLike("funds:")) + (await sumLike("payable:")) + (await sumLike("refundable:"));
+
+  const accountId = fundsAccount();
+  let balanceMinor: number | null = null;
+  let problem: string | null = null;
+  if (!accountId) {
+    problem = "No funds account is set, so farmers' money is still collected into Monime's main account.";
+  } else if (!monimeConfigured()) {
+    problem = "Monime is not configured here, so the balance cannot be read.";
+  } else {
+    try {
+      const live = await getFinancialAccount(accountId);
+      const value = live.balance?.available?.value;
+      if (typeof value === "number") balanceMinor = value;
+      else problem = "Monime returned the account without a balance.";
+    } catch (err) {
+      problem = err instanceof Error ? err.message : "Monime could not be reached.";
+    }
+  }
+
+  return {
+    accountId, balanceMinor, collectedMinor, sentMinor, expectedMinor, obligationsMinor,
+    shortfallMinor: balanceMinor === null ? 0 : Math.max(0, obligationsMinor - balanceMinor),
+    problem,
+  };
+}
+
 /* ------------------------------------------------------- provider withdrawals */
 
 export type PayoutRequest = {
@@ -451,6 +620,81 @@ const payoutRequest = (r: PayoutRequestRow): PayoutRequest => ({
 
 /** What Sagora has approved and owes this business right now. */
 export const walletBalance = (businessId: string) => balance(account.payable(businessId));
+
+/**
+ * The wallet as a provider needs to read it: what is theirs, and what is not theirs yet.
+ *
+ * Joseph, 25 Nov 2026: "Provider wallets must distinguish actual received funds from locked and
+ * withdrawable funds." A single balance could not: money sitting against a job the farmer has
+ * not confirmed looked exactly like money a provider could take out today, and the first they
+ * heard otherwise was the refusal.
+ *
+ * Each figure is counted from what actually governs it, not from a status column:
+ *
+ *  - `withdrawable` is the payable account, which only a release puts money into, and a release
+ *    only happens after the farmer confirms and the holding period runs out.
+ *  - `held` is money received against jobs that are not finished, not confirmed, or disputed.
+ *    It is the provider's to look forward to and nobody's to spend.
+ *  - `maturing` is confirmed work still inside its {@link HOLD_HOURS} window, with the hour it
+ *    becomes available — the one figure that answers "when", which is what gets asked.
+ */
+export type Wallet = {
+  withdrawableMinor: number;
+  heldMinor: number;
+  maturingMinor: number;
+  /** The earliest moment any maturing money becomes available, if some is. */
+  nextReleaseAt: string | null;
+  receivedMinor: number;
+  withdrawnMinor: number;
+};
+
+export async function walletFor(businessId: string): Promise<Wallet> {
+  const withdrawableMinor = await walletBalance(businessId);
+
+  // Every job this business has an agreement on, with what is still held against it and where
+  // the job has got to. One query: a provider with forty jobs should not make forty.
+  const rows = await db.all<{ request_id: string; status: string; confirmed_at: string | null; held: number }>(
+    `SELECT a.request_id, COALESCE(j.status, 'unscheduled') AS status, j.confirmed_at,
+            (SELECT COALESCE(SUM(l.amount_minor), 0) FROM ledger_entry l WHERE l.account = 'funds:' || a.request_id) AS held
+       FROM agreement a LEFT JOIN job j ON j.request_id = a.request_id
+      WHERE a.business_id = ?`, businessId);
+
+  let heldMinor = 0;
+  let maturingMinor = 0;
+  let nextReleaseAt: string | null = null;
+  for (const r of rows) {
+    const held = Number(r.held);
+    if (held <= 0) continue;
+    const confirmed = r.status === "completed" && r.confirmed_at;
+    if (!confirmed) {
+      heldMinor += held;
+      continue;
+    }
+    if (holdElapsed(r.confirmed_at)) {
+      // Confirmed, out of its holding period, and nobody has prepared the release yet. It is
+      // the provider's, so it reads as held rather than as available: what makes it available
+      // is a release, and that is Sagora's to prepare.
+      heldMinor += held;
+      continue;
+    }
+    maturingMinor += held;
+    const at = releasableAt(r.confirmed_at);
+    if (at && (nextReleaseAt === null || at < nextReleaseAt)) nextReleaseAt = at;
+  }
+
+  const received = await db.get<{ n: number }>(
+    `SELECT COALESCE(SUM(p.amount_minor), 0) AS n FROM payment p
+       JOIN agreement a ON a.request_id = p.request_id WHERE a.business_id = ?`, businessId);
+  const withdrawn = await db.get<{ n: number }>(
+    "SELECT COALESCE(SUM(net_minor), 0) AS n FROM release WHERE kind='payout' AND status='paid' AND beneficiary=?",
+    businessId);
+
+  return {
+    withdrawableMinor, heldMinor, maturingMinor, nextReleaseAt,
+    receivedMinor: Number(received?.n ?? 0),
+    withdrawnMinor: Number(withdrawn?.n ?? 0),
+  };
+}
 
 export async function openPayoutRequest(businessId: string): Promise<PayoutRequest | null> {
   const r = await db.get("SELECT * FROM payout_request WHERE business_id=? AND status='requested'", businessId) as PayoutRequestRow | undefined;
@@ -547,4 +791,57 @@ export async function resolveDispute(staffId: string, requestId: string, outcome
   }
   await audit(staffId, `dispute.${outcome}`, requestId, note);
   return { ok: true };
+}
+
+/* --------------------------------------- work the farmer never answered about */
+
+/**
+ * How long a farmer has to confirm or object before Sagora chases it.
+ *
+ * Joseph, 25 Nov 2026, deciding the policy this needed: a person at Sagora decides, and nothing
+ * is ever accepted automatically. So this is the age at which a job joins a staff queue — not a
+ * deadline after which money moves. A provider waiting on a silent farmer gets somebody ringing
+ * round, which is what they actually want; a farmer who is simply busy does not lose their say
+ * because a timer ran out.
+ */
+export const CHASE_AFTER_DAYS = 7;
+
+export type Unanswered = {
+  requestId: string; reference: string; businessId: string; businessName: string;
+  farmerName: string; farmerPhone: string; farmerEmail: string;
+  reportedAt: string; daysWaiting: number; heldMinor: number;
+};
+
+/**
+ * Jobs a provider said were finished that the farmer has neither confirmed nor objected to.
+ *
+ * Read from the clock, like every other deadline in Sagora, so the list is right the moment it
+ * becomes right rather than after a nightly sweep has been round.
+ */
+export async function unansweredCompletions(afterDays = CHASE_AFTER_DAYS): Promise<Unanswered[]> {
+  const cutoff = new Date(Date.now() - afterDays * 86400_000).toISOString();
+  const rows = await db.all<{
+    request_id: string; reference: string; business_id: string; business_name: string;
+    contact_name: string; contact_phone: string; contact_email: string; reported_at: string; held: number;
+  }>(`SELECT j.request_id, r.reference, j.business_id, b.name AS business_name,
+             r.contact_name, r.contact_phone, r.contact_email, j.reported_at,
+             (SELECT COALESCE(SUM(l.amount_minor), 0) FROM ledger_entry l WHERE l.account = 'funds:' || j.request_id) AS held
+        FROM job j
+        JOIN service_request r ON r.id = j.request_id
+        JOIN provider_business b ON b.id = j.business_id
+       WHERE j.status = 'work_reported' AND j.reported_at IS NOT NULL AND j.reported_at <= ?
+       ORDER BY j.reported_at ASC`, cutoff);
+
+  return rows.map((r) => ({
+    requestId: r.request_id,
+    reference: r.reference,
+    businessId: r.business_id,
+    businessName: r.business_name,
+    farmerName: r.contact_name,
+    farmerPhone: r.contact_phone,
+    farmerEmail: r.contact_email,
+    reportedAt: r.reported_at,
+    daysWaiting: Math.floor((Date.now() - Date.parse(r.reported_at)) / 86400_000),
+    heldMinor: Number(r.held),
+  }));
 }

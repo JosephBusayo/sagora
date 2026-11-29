@@ -5,6 +5,7 @@ import { requireWorkspace } from "@/lib/guard";
 import { listAssets } from "@/lib/equipment";
 import { listJobs } from "@/lib/jobs";
 import { Shell, PageHead } from "@/components/app/Shell";
+import { ZONE } from "@/lib/zone";
 
 export const metadata: Metadata = { title: "Schedule" };
 export const dynamic = "force-dynamic";
@@ -20,13 +21,13 @@ export default async function Page() {
 
   const today = Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), new Date().getUTCDate());
   const days = Array.from({ length: DAYS }, (_, i) => new Date(today + i * 86400000).toISOString().slice(0, 10));
-  const label = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: "UTC" });
+  const label = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", timeZone: ZONE });
 
   return (
     <Shell crumb={{ label: "Jobs", icon: "jobs" }} user={{ name: user.name }}>
       <PageHead title="Schedule" subtitle="Your equipment over the next two weeks" />
       <p className="jobs-links"><Link href="/provider/jobs">Back to jobs</Link></p>
-      {assets.length === 0 ? <div className="table-card"><EmptyState icon="equipment" title="No equipment yet" body="Add equipment to see its schedule." href="/provider/equipment" action="Go to equipment" /></div> : (
+      {assets.length === 0 ? <div className="table-card"><EmptyState icon="equipment" title="No machines yet" body="Add a machine to see its schedule." href="/provider/equipment" action="Go to My Machines" /></div> : (
         <div className="table-card schedule">
           <table className="table">
             <thead>

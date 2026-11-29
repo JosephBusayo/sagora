@@ -1,3 +1,4 @@
+import { ZONE } from "@/lib/zone";
 import { EmptyState } from "@/components/app/EmptyState";
 import { PendingButton } from "@/components/app/PendingButton";
 import { StaffShell } from "@/components/staff/StaffShell";
@@ -5,11 +6,14 @@ import { PageHead } from "@/components/app/Shell";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireFinance } from "@/lib/session";
+import { refreshPendingPayouts } from "@/lib/monime-payouts";
 import { formatAmount } from "@/lib/money";
 import { METHODS, awaitingPayment, methodLabel, openCases, paymentsFor } from "@/lib/payments";
 import {
-  FEE_POLICY, RELEASE_STATUS_LABEL, openDisputes, openPayoutRequests, pendingReleases, reconcile, releasesFor,
+  CHASE_AFTER_DAYS, RELEASE_STATUS_LABEL, fundsReconciliation, openDisputes, openPayoutRequests, pendingReleases, reconcile,
+  releasesFor, unansweredCompletions,
 } from "@/lib/settlement";
+import { FEE_POLICY } from "@/lib/fee";
 import { jobForRequest, JOB_STATUS_LABEL, type JobStatus } from "@/lib/jobs";
 import {
   approveReleaseAction, closePayoutRequestAction, markSentAction, prepareRefundAction, resolveDisputeAction, preparePayoutAction,
@@ -23,11 +27,13 @@ const TABS = [
   { id: "collect", label: "To collect" },
   { id: "cases", label: "Cases" },
   { id: "disputes", label: "Disputes" },
+  { id: "unanswered", label: "Unanswered" },
   { id: "releases", label: "Money out" },
   { id: "books", label: "Reconciliation" },
 ] as const;
 
-const when = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" });
+const when = (iso: string) =>
+  new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: ZONE });
 
 function MethodSelect({ name = "method" }: { name?: string }) {
   return (
@@ -51,6 +57,7 @@ export default async function Page({
   const staff = await requireFinance();
   const sp = await searchParams;
   const tab = TABS.some((t) => t.id === sp.tab) ? sp.tab! : "collect";
+  const unanswered = await unansweredCompletions();
 
   const collect = await awaitingPayment();
   const cases = await openCases();
@@ -58,6 +65,10 @@ export default async function Page({
   const withdrawals = await openPayoutRequests();
   const disputes = await openDisputes();
   const books = await reconcile();
+  // Settles anything Monime has finished but not told us about, so the figures below are current
+  // even when a notice was lost. Does nothing unless automatic payouts are switched on.
+  await refreshPendingPayouts();
+  const purse = await fundsReconciliation();
 
   // A component cannot await inside its own JSX, so every per-row query is answered first.
   const paymentsByRequest = new Map(
@@ -90,7 +101,7 @@ export default async function Page({
         <p className="pagehead__sub staff-page__lead">
           Every amount here was recorded by hand from a receipt — <strong>manual, not verified by a
           payment provider</strong>. {FEE_POLICY.approved
-            ? `The platform fee is ${FEE_POLICY.pilotPercent}% after a provider's first ${FEE_POLICY.freeJobs} jobs.`
+            ? `Sagora's fee is ${FEE_POLICY.percent}%, added to what the farmer pays. The provider receives their quoted price in full.`
             : "No platform fee is being charged: the pilot fee sheet is not approved yet."}
         </p>
 
@@ -123,7 +134,7 @@ export default async function Page({
                   <tr>
                     <th scope="col">Job</th>
                     <th scope="col">Provider</th>
-                    <th scope="col">Agreed</th>
+                    <th scope="col">To pay</th>
                     <th scope="col">Received</th>
                     <th scope="col">Booking</th>
                     <th scope="col"><span className="sr-only">Record a payment</span></th>
@@ -131,13 +142,22 @@ export default async function Page({
                 </thead>
                 <tbody>
                   {collect.map((c) => {
-                    const owed = c.amountMinor - c.receivedMinor;
+                    // What the farmer owes, which is the price plus Sagora's fee — not the price
+                    // alone. This is the figure recordPayment confirms the booking against, so a
+                    // screen showing anything else sends a coordinator to collect too little.
+                    const owed = c.farmerTotalMinor - c.receivedMinor;
                     const seen = paymentsByRequest.get(c.requestId) ?? [];
                     return (
                       <tr key={c.requestId}>
                         <td>{c.reference}</td>
                         <td>{c.businessName}</td>
-                        <td>{formatAmount(c.amountMinor)}</td>
+                        <td>
+                          {formatAmount(c.farmerTotalMinor)}
+                          <br />
+                          <span className="field__helper">
+                            {formatAmount(c.amountMinor)} to the provider · {formatAmount(c.feeMinor)} fee
+                          </span>
+                        </td>
                         <td>
                           {formatAmount(c.receivedMinor)}
                           {seen.length > 0 ? (
@@ -385,6 +405,38 @@ export default async function Page({
           )
         ) : null}
 
+        {/* Work a provider says is finished that the farmer has gone quiet on. There is no timer
+            that accepts it for them (Joseph, 25 Nov 2026) — somebody here rings round, and the
+            money stays where it is until a person decides. */}
+        {tab === "unanswered" ? (
+          unanswered.length === 0 ? (
+            <EmptyState icon="jobs" title="Nothing is waiting on a farmer"
+              body={`Work a provider reported more than ${CHASE_AFTER_DAYS} days ago that the farmer has not answered will appear here.`} />
+          ) : (
+            <>
+              <p className="field__helper">
+                The provider says these are finished and the farmer has neither confirmed them nor
+                raised a concern. Nothing is paid out and nothing is released automatically: ring
+                the farmer, and if the work really is done, they can confirm it on their request.
+              </p>
+              {unanswered.map((u) => (
+                <section key={u.requestId} className="staff__item">
+                  <h2>{u.reference}</h2>
+                  <dl className="setup__summary">
+                    <dt>Provider</dt><dd>{u.businessName}</dd>
+                    <dt>Farmer</dt><dd>{u.farmerName} · {u.farmerPhone}{u.farmerEmail ? ` · ${u.farmerEmail}` : ""}</dd>
+                    <dt>Reported finished</dt><dd>{when(u.reportedAt)} ({u.daysWaiting} days ago)</dd>
+                    <dt>Held against this job</dt><dd>{formatAmount(u.heldMinor)}</dd>
+                  </dl>
+                  <p className="field__helper">
+                    <Link href={`/staff/requests/${u.requestId}`}>Open the request</Link>
+                  </p>
+                </section>
+              ))}
+            </>
+          )
+        ) : null}
+
         {tab === "books" ? (
           <>
             <p className={`notice notice--${books.balanced ? "success" : "error"}`} role="status">
@@ -397,6 +449,29 @@ export default async function Page({
               <dt>Owed to providers</dt><dd>{formatAmount(books.payableMinor)}</dd>
               <dt>Owed back to farmers</dt><dd>{formatAmount(books.refundableMinor)}</dd>
               <dt>Platform fees kept</dt><dd>{formatAmount(books.feeMinor)}</dd>
+            </dl>
+
+            {/* The ledger says who is owed what. This says whether the money backing it is
+                actually there. Only money collected through Monime counts on either side: a
+                deposit paid in cash never entered the account, so counting it would report a
+                shortfall every time somebody paid by transfer. */}
+            <h3>Money held at Monime</h3>
+            {purse.problem ? (
+              <p className="notice" role="status">{purse.problem}</p>
+            ) : (
+              <p className={`notice notice--${purse.shortfallMinor > 0 ? "error" : "success"}`} role="status">
+                {purse.shortfallMinor > 0
+                  ? `Short by ${formatAmount(purse.shortfallMinor)}. More is owed to farmers and providers than is held. Stop and investigate.`
+                  : "The balance held covers everything owed to farmers and providers."}
+              </p>
+            )}
+            <dl className="setup__summary">
+              <dt>Collected through Monime</dt><dd>{formatAmount(purse.collectedMinor)}</dd>
+              <dt>Sent out through Monime</dt><dd>{formatAmount(purse.sentMinor)}</dd>
+              <dt>Expected balance</dt><dd>{formatAmount(purse.expectedMinor)}</dd>
+              <dt>Balance Monime reports</dt>
+              <dd>{purse.balanceMinor === null ? "Not known" : formatAmount(purse.balanceMinor)}</dd>
+              <dt>Owed to other people</dt><dd>{formatAmount(purse.obligationsMinor)}</dd>
             </dl>
 
             {books.negativeAccounts.length > 0 ? (

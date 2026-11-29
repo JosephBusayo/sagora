@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { focusFirstError } from "./focus-first-error";
 import { Icon, type IconName } from "@/components/app/Icon";
+import { Hint } from "@/components/app/Hint";
 
 type Props = {
   name: string;
@@ -20,6 +21,14 @@ type Props = {
   /** A small grey icon at the start of the box, as the design marks a place with a pin. */
   icon?: IconName;
   maxLength?: number;
+  /** Told what was typed, for a field another field is worked out from. */
+  onChange?: (value: string) => void;
+  /**
+   * A sentence behind an info icon on the label, for a field whose name is not self-explanatory.
+   * Helper text is better when the explanation always matters; this is for the ones somebody
+   * only needs once. See components/app/Hint.tsx.
+   */
+  hint?: React.ReactNode;
 };
 
 export function Field({
@@ -36,6 +45,8 @@ export function Field({
   prefix,
   icon,
   maxLength,
+  onChange,
+  hint,
 }: Props) {
   const id = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -58,6 +69,7 @@ export function Field({
       <label className="field__label" htmlFor={id}>
         {label}
         {!required && !/optional/i.test(label) ? " (optional)" : null}
+        {hint ? <Hint htmlFor={id} label={`What ${label.toLowerCase()} means`}>{hint}</Hint> : null}
       </label>
       <div className="field__box">
         {icon ? <span className="field__icon" aria-hidden="true"><Icon name={icon} size={18} /></span> : null}
@@ -77,7 +89,7 @@ export function Field({
           aria-invalid={shown ? true : undefined}
           aria-describedby={describedBy}
           onBlur={(e) => check(e.currentTarget)}
-          onInput={() => setLocal("")}
+          onInput={(e) => { setLocal(""); onChange?.(e.currentTarget.value); }}
         />
       </div>
       {shown ? (

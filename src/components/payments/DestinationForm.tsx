@@ -9,7 +9,13 @@ import { OtpInput } from "@/components/auth/OtpInput";
 import { useFormStatus } from "react-dom";
 import { saveDestination } from "@/app/(platform)/provider/(app)/payments/actions";
 
-export type DestinationInitial = { method: string; accountName: string; accountRef: string; bank: string };
+export type DestinationInitial = { method: string; accountName: string; accountRef: string; bank: string; network: string };
+
+/** The mobile money networks Monime can send to. Ids match lib/settlement NETWORKS. */
+const NETWORKS = [
+  { id: "orange_money", label: "Orange Money" },
+  { id: "afrimoney", label: "Afrimoney" },
+];
 
 /** Banks a payout can be sent to. A bank saved earlier that is not listed stays selectable. */
 export const BANKS = [
@@ -91,6 +97,7 @@ export function DestinationForm({ initial, cancelHref, changing }: { initial: De
                 <input type="hidden" name="accountName" value={v.accountName ?? ""} />
                 <input type="hidden" name="accountRef" value={v.accountRef ?? ""} />
                 <input type="hidden" name="bank" value={v.bank ?? ""} />
+                <input type="hidden" name="network" value={v.network ?? ""} />
                 <p className="field__helper">We sent a code to {v.accountRef}. Enter it below to confirm this number.</p>
                 <OtpInput length={6} label="Verification code" error={e.code} attempt={s} />
                 <div className="form-actions">
@@ -119,8 +126,24 @@ export function DestinationForm({ initial, cancelHref, changing }: { initial: De
                     defaultValue={v.accountRef ?? (initial.method === "bank" ? initial.accountRef : "")} error={e.accountRef} />
                 </>
               ) : (
-                <Field name="accountRef" label="Monime phone number" type="tel" inputMode="tel" prefix="+232" placeholder="00 000 000"
-                  defaultValue={v.accountRef ?? (initial.method === "mobile_money" ? initial.accountRef : "")} error={e.accountRef} />
+                <>
+                  {/* Monime addresses a wallet by its network, so the number alone is not enough.
+                      Asked here rather than guessed from the prefix: a wrong guess sends somebody
+                      else's money to the wrong place. */}
+                  <div className={`field${e.network ? " field--invalid" : ""}`}>
+                    <label className="field__label" htmlFor="payout-network">Mobile money network</label>
+                    <div className="field__box">
+                      <select id="payout-network" name="network" className="field__input"
+                        defaultValue={v.network ?? (initial.method === "mobile_money" ? initial.network : "")}>
+                        <option value="">Select a network</option>
+                        {NETWORKS.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
+                      </select>
+                    </div>
+                    {e.network ? <p className="field__error">{e.network}</p> : null}
+                  </div>
+                  <Field name="accountRef" label="Mobile money phone number" type="tel" inputMode="tel" prefix="+232" placeholder="00 000 000"
+                    defaultValue={v.accountRef ?? (initial.method === "mobile_money" ? initial.accountRef : "")} error={e.accountRef} />
+                </>
               )}
               <Field name="accountName" label="Account name" defaultValue={v.accountName ?? initial.accountName} error={e.accountName} />
               {changing ? <p className="field__helper">Changing this sends any payout waiting to be paid back for approval.</p> : null}

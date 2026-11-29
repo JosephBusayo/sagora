@@ -1,9 +1,12 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
 import { db, type Queries } from "./db";
+import { blockWindow, clashesFor as holdClashes, moveConverted, travelDays, type Requested } from "./holds";
 import { audit } from "./business";
 import { getAsset, unavailableReason } from "./equipment";
 import { OWNED_BY, getById as getRequest, nextReference } from "./requests";
+import { canPower, isSelfContainedFor, kindLabelOf, kitFor } from "./catalogue";
+import { ZONE } from "./zone";
 
 /**
  * A job is the work itself: an accepted agreement, scheduled, with specific machines and a
@@ -58,6 +61,11 @@ export type Job = {
   workNote: string; reportedAcres: number | null; reportedAt: string | null;
   confirmedAt: string | null; concern: string; assetIds: string[];
   readyChecks: ReadyCheck[]; readyAt: string | null; mobilisedAt: string | null; startedAt: string | null;
+  /**
+   * The wider span this job makes the machines unavailable for: the work dates plus travel each
+   * side. Equal to the work dates on jobs written before migration 028.
+   */
+  blockFrom: string | null; blockTo: string | null;
 };
 
 type Row = {
@@ -66,6 +74,7 @@ type Row = {
   work_note: string; reported_acres: number | null; reported_at: string | null;
   confirmed_at: string | null; concern: string;
   ready_checks?: string; ready_at?: string | null; mobilised_at?: string | null; started_at?: string | null;
+  block_from?: string | null; block_to?: string | null;
 };
 
 async function fromRow(r: Row): Promise<Job> {
@@ -77,6 +86,7 @@ async function fromRow(r: Row): Promise<Job> {
     confirmedAt: r.confirmed_at, concern: r.concern, assetIds: ids.map((i) => i.equipment_id),
     readyChecks: (r.ready_checks ?? "").split(",").filter((c): c is ReadyCheck => READY_CHECKS.some((x) => x.id === c)),
     readyAt: r.ready_at ?? null, mobilisedAt: r.mobilised_at ?? null, startedAt: r.started_at ?? null,
+    blockFrom: r.block_from ?? r.start_date, blockTo: r.block_to ?? r.end_date,
   };
 }
 
@@ -124,7 +134,7 @@ export async function listJobs(businessId: string): Promise<ListedJob[]> {
 /** A stored date read back the way the rest of Sagora writes one: 16 Nov 2026, not 2026-11-16.
  * These end up in front of a provider, so they match the dates on the screen around them. */
 const onDay = (iso: string): string =>
-  new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" });
+  new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: ZONE });
 
 export async function clashesFor(equipmentId: string, start: string, end: string, exceptJobId: string | null, t: Queries = db) {
   return await t.all(`SELECT j.id, r.reference, j.start_date, j.end_date
@@ -179,41 +189,73 @@ export async function scheduleJob(businessId: string, actorId: string, jobId: st
     }
   }
 
-  // The equipment has to suit the work: a harvest cannot run without a harvester.
+  // The equipment has to suit the work. This used to be one hardcoded rule — a harvest needs a
+  // harvester — and is now read from the catalogue, so every service the handover added carries
+  // its own requirement rather than silently accepting anything.
   const request = await getRequest(job.requestId);
-  if (request?.service === "harvesting" && !kinds.has("harvester")) {
-    return { ok: false, reason: "A harvesting job needs a harvester. Choose one from your register." };
+  if (request) {
+    const kit = kitFor(request.service);
+    const hasPower = [...kinds].some((k) => canPower(request.service, k));
+    if (!hasPower) {
+      const wanted = [...kit.power, ...(kit.selfContained ?? [])].map(kindLabelOf).join(" or ");
+      return { ok: false, reason: `This job needs ${wanted.toLowerCase() || "a suitable machine"}. Choose one from your register.` };
+    }
+    // A unit that does the work alone needs nothing hitched to it: "do not require a separate
+    // tractor or thresher for a self-contained unit".
+    const solo = [...kinds].some((k) => isSelfContainedFor(request.service, k));
+    if (!solo) {
+      for (const group of kit.implements) {
+        if (![...kinds].some((k) => group.includes(k))) {
+          return {
+            ok: false,
+            reason: `This job needs ${group.map(kindLabelOf).join(" or ").toLowerCase()}. Choose one from your register.`,
+          };
+        }
+      }
+    }
   }
 
-  // The clash check and the commitment are one decision: two schedules racing for the same
-  // plough must not both pass the check and then both write.
+  // "Reschedule and replacement swap reservations atomically; a failed change keeps the original"
+  // (A08). Three things have to move together or not at all: which machines the job uses, the dates
+  // it owns, and the reservation records behind them. The check and all three writes are one
+  // transaction, so two schedules racing for the same plough cannot both pass and then both write,
+  // and a refused change leaves the original booking exactly as it was.
+  const travel = await travelDays();
+  const window = blockWindow(input.startDate, input.endDate, travel);
+  const requested: Requested[] = [
+    ...input.assetIds.map((resourceId) => ({ kind: "equipment" as const, resourceId, label: names.get(resourceId) ?? "Equipment" })),
+    ...(input.operatorId ? [{ kind: "operator" as const, resourceId: input.operatorId, label: "Operator" }] : []),
+  ];
+
   const result = await db.tx<ScheduleResult>(async (t) => {
-    for (const id of input.assetIds) {
-      const clash = (await clashesFor(id, input.startDate, input.endDate, jobId, t))[0];
-      if (clash) {
-        // Nothing written yet, so returning commits an empty transaction.
-        return {
-          ok: false,
-          reason: `${names.get(id)} is already committed to ${clash.reference} from ${onDay(clash.start_date)} to ${onDay(clash.end_date)}.`,
-        };
-      }
+    // One check for everything, rather than the two this used to do. The old pair only knew about
+    // other *jobs*, so a reschedule onto dates another provider's sent quote was holding went
+    // through — the kind of overbooking the quote-time holds exist to prevent.
+    const clashes = await holdClashes(requested, window, { jobId }, businessId, t);
+    const first = clashes[0];
+    if (first) {
+      // Nothing written yet, so returning commits an empty transaction and the original stands.
+      const label = first.kind === "operator" ? "This operator" : names.get(first.resourceId) ?? "That equipment";
+      return { ok: false, reason: `${label} is ${first.why}.` };
     }
-    if (input.operatorId) {
-      const busy = (await operatorClashesFor(input.operatorId, input.startDate, input.endDate, jobId, t))[0];
-      if (busy) {
-        return { ok: false, reason: `This operator is already on another job for those dates (${busy.reference}, ${onDay(busy.start_date)} to ${onDay(busy.end_date)}).` };
-      }
-    }
+
     await t.run("DELETE FROM job_asset WHERE job_id=?", jobId);
     const INSERT_ASSET = "INSERT INTO job_asset (job_id, equipment_id) VALUES (?,?)";
     for (const id of input.assetIds) await t.run(INSERT_ASSET, jobId, id);
-    await t.run(`UPDATE job SET start_date=?, end_date=?, operator_id=?, status=CASE WHEN status='unscheduled' THEN 'scheduled' ELSE status END, updated_at=?
-       WHERE id=? AND business_id=?`, input.startDate, input.endDate, input.operatorId, new Date().toISOString(), jobId, businessId);
+    await t.run(`UPDATE job SET start_date=?, end_date=?, block_from=?, block_to=?, operator_id=?,
+         status=CASE WHEN status='unscheduled' THEN 'scheduled' ELSE status END, updated_at=?
+       WHERE id=? AND business_id=?`,
+      input.startDate, input.endDate, window.from, window.to, input.operatorId,
+      new Date().toISOString(), jobId, businessId);
+    // The reservations follow the booking. Leaving them on the old week would mean the records and
+    // the calendar disagreed, and a future clash check would believe whichever it read.
+    await moveConverted(job.requestId, input.startDate, input.endDate, travel,
+      [...input.assetIds, ...(input.operatorId ? [input.operatorId] : [])], t);
     return { ok: true };
   });
   if (!result.ok) return result;
 
-  await audit(actorId, "job.scheduled", jobId, `${input.startDate}..${input.endDate}`);
+  await audit(actorId, "job.scheduled", jobId, `${input.startDate}..${input.endDate} (+${travel}d travel)`);
   return { ok: true };
 }
 
@@ -231,12 +273,68 @@ export async function saveReadiness(businessId: string, actorId: string, jobId: 
   return res.changes > 0;
 }
 
+/**
+ * Everything standing between this job and the yard gate, beyond the readiness checklist.
+ *
+ * Karim's handover, 23 November 2026: "recheck before dispatch. Capacity that has gone stale stays
+ * blocked until it is confirmed again", and "a new blocking fault must flag existing bookings for
+ * action rather than cancelling them silently". Both of those have to bite somewhere, and this is
+ * the somewhere: the moment a machine would actually leave.
+ *
+ * Deliberately not at acceptance. A farmer who has accepted a price should not lose it because the
+ * provider has not clicked a button since yesterday — but a machine should not go out on a week-old
+ * assurance either.
+ */
+export async function dispatchBlockers(businessId: string, jobId: string): Promise<string[]> {
+  const out: string[] = [];
+  const { flagsForJob, blockedByFlags } = await import("./flags");
+  const stopped = blockedByFlags(await flagsForJob(jobId));
+  if (stopped) out.push(stopped);
+
+  const job = await getJob(businessId, jobId);
+  if (!job) return ["That job is not yours."];
+
+  // Machines that cannot work today, whatever the register said when the quote went out.
+  for (const risk of await atRiskAssets(businessId, job)) out.push(`${risk.name}: ${risk.why.toLowerCase()}`);
+
+  const { capacityStale, capacityFreshHours, currentQuote } = await import("./quotes");
+  const quote = await currentQuote(job.requestId, businessId);
+  if (quote && capacityStale(quote, await capacityFreshHours())) {
+    out.push("Confirm again that the machines are working and free: the last check has gone stale.");
+  }
+  return out;
+}
+
+export type DispatchResult = { ok: true } | { ok: false; reason: string };
+
 /** The equipment has left for the farm. Needs every readiness check: a planned date is not a dispatch. */
-export async function markMobilised(businessId: string, actorId: string, jobId: string): Promise<boolean> {
+export async function markMobilised(businessId: string, actorId: string, jobId: string): Promise<DispatchResult> {
+  const blockers = await dispatchBlockers(businessId, jobId);
+  // Said rather than swallowed: a provider stopped at the gate has to know by what.
+  if (blockers.length) return { ok: false, reason: blockers.join(" ") };
+
   const now = new Date().toISOString();
   const res = await db.run(`UPDATE job SET mobilised_at=?, mobilised_by=?, updated_at=?
        WHERE id=? AND business_id=? AND status='scheduled' AND ready_at IS NOT NULL AND mobilised_at IS NULL`, now, actorId, now, jobId, businessId);
-  if (res.changes) await audit(actorId, "job.mobilised", jobId);
+  if (!res.changes) return { ok: false, reason: "Finish the readiness checks first." };
+  await audit(actorId, "job.mobilised", jobId);
+  return { ok: true };
+}
+
+/**
+ * The provider says again that the machines are fit and free, which clears a stale check.
+ *
+ * It rewrites the moment of the statement on the live quote rather than storing a second one,
+ * because what matters at the gate is how recently somebody looked and the old answer is of no
+ * further use. Who said it and when is in the audit log either way.
+ */
+export async function reconfirmCapacity(businessId: string, actorId: string, jobId: string): Promise<boolean> {
+  const job = await getJob(businessId, jobId);
+  if (!job) return false;
+  const res = await db.run(`UPDATE quote SET capacity_confirmed_at=?, capacity_confirmed_by=?
+       WHERE request_id=? AND business_id=? AND status='accepted'`,
+    new Date().toISOString(), actorId, job.requestId, businessId);
+  if (res.changes) await audit(actorId, "job.capacity_reconfirmed", jobId);
   return res.changes > 0;
 }
 

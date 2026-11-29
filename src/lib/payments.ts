@@ -4,7 +4,7 @@ import { db, type Queries } from "./db";
 import { formatAmount } from "./money";
 import { audit } from "./business";
 import { account, balance, post } from "./ledger";
-import { agreementFor } from "./quotes";
+import { agreementFor, paymentOverdue } from "./quotes";
 import { clashesFor, jobForRequest } from "./jobs";
 import { getById as getRequest } from "./requests";
 
@@ -33,9 +33,28 @@ import { getById as getRequest } from "./requests";
  */
 export const DEPOSIT_POLICY = { percent: 50 };
 
-/** The least that must be held for a booking to confirm. Always at least 1 minor unit. */
-export const depositRequired = (agreedMinor: number): number =>
-  Math.max(1, Math.ceil((agreedMinor * DEPOSIT_POLICY.percent) / 100));
+/**
+ * The least that must be held for a booking to confirm.
+ *
+ * Half the provider's price, plus **all** of Sagora's fee (Karim, 29 November 2026). The split is
+ * between the farmer and the provider — it is the provider who waits for the rest of their money
+ * — and Sagora's fee is not part of that arrangement, so it is not halved with it. A Le 5,000 job
+ * with a Le 280 fee takes Le 2,780 to confirm, not Le 2,640.
+ *
+ * Always at least 1 minor unit, so a free job still needs something to confirm against.
+ */
+export const depositRequired = (serviceMinor: number, feeMinor: number): number =>
+  Math.max(1, Math.ceil((serviceMinor * DEPOSIT_POLICY.percent) / 100)) + feeMinor;
+
+/**
+ * What is still needed to reach the deposit, given what has already arrived. Zero once it is met.
+ *
+ * The farmer is offered a part payment and a full one side by side, and this is the part: the
+ * deposit less whatever is already in. Somebody who has paid a quarter is offered the next
+ * quarter, not another half.
+ */
+export const depositOutstanding = (serviceMinor: number, feeMinor: number, receivedMinor: number): number =>
+  Math.max(0, depositRequired(serviceMinor, feeMinor) - receivedMinor);
 
 export const METHODS = [
   { id: "mobile_money", label: "Mobile money" },
@@ -162,15 +181,41 @@ export async function recordPayment(staffId: string, input: RecordInput): Promis
       await openCase(t, input.requestId, "payment_after_booking", `${formatAmount(input.amountMinor)} arrived after the job was already paid and booked.`);
       return { ok: true, outcome: "case_opened", message: "This job was already paid. The extra money is held and a case has been opened." };
     }
-    if (held > agreement.amountMinor) {
-      await openCase(t, input.requestId, "overpaid", `${formatAmount(held)} received against ${formatAmount(agreement.amountMinor)} agreed.`);
+    if (held > agreement.farmerTotalMinor) {
+      await openCase(t, input.requestId, "overpaid", `${formatAmount(held)} received against ${formatAmount(agreement.farmerTotalMinor)} agreed.`);
     }
-    const required = depositRequired(agreement.amountMinor);
+    // Half the provider's price and the whole of Sagora's fee: the half is what the provider
+    // agrees to wait for, and the fee is not theirs to wait for.
+    const required = depositRequired(agreement.amountMinor, agreement.feeMinor);
     if (held < required) {
       return {
         ok: true,
         outcome: "part_paid",
-        message: `Recorded. ${formatAmount(held)} of ${formatAmount(agreement.amountMinor)} received; the booking is not confirmed yet (${formatAmount(required)} needed).`,
+        message: `Recorded. ${formatAmount(held)} of ${formatAmount(agreement.farmerTotalMinor)} received; the booking is not confirmed yet (${formatAmount(required)} needed).`,
+      };
+    }
+
+    // A10: "money arriving after the hold has expired, or after capacity has been lost, must go to
+    // resolution rather than confirming a booking that cannot happen."
+    //
+    // Checked before the deposit test and ahead of the schedule test, because this is a different
+    // problem with a different answer. The other cases are "we cannot book this yet"; this one is
+    // "the reservation behind this price is gone", and the farmer has to be told that the dates
+    // they paid for are no longer theirs rather than left to find out on the day.
+    //
+    // The money is kept and held either way. Refusing it would be worse: it has already left the
+    // farmer's account, and a payment Sagora will not acknowledge is a payment nobody can trace.
+    if (agreement.lapsedAt !== "" || paymentOverdue(agreement)) {
+      const why = agreement.lapsedAt !== ""
+        ? agreement.lapsedReason || "The reservation had already been released."
+        : `The payment window closed on ${agreement.payBy.slice(0, 10)}.`;
+      await openCase(t, input.requestId, "payment_after_hold_expired",
+        `${formatAmount(input.amountMinor)} arrived after the reservation lapsed. ${why}`);
+      return {
+        ok: true,
+        outcome: "case_opened",
+        message: "The money is recorded and held, but the equipment was released when the payment " +
+          "window closed, so this is not booked. A case has been opened to agree new dates or refund it.",
       };
     }
 
@@ -186,7 +231,9 @@ export async function recordPayment(staffId: string, input: RecordInput): Promis
     }
 
     for (const assetId of job.assetIds) {
-      const clash = (await clashesFor(assetId, job.startDate, job.endDate, job.id, t))[0];
+      // The job's own padded span, so a booking is never confirmed onto a day the machine spends
+      // on the road. Pre-028 jobs have no padded span and fall back to the work dates.
+      const clash = (await clashesFor(assetId, job.blockFrom ?? job.startDate, job.blockTo ?? job.endDate, job.id, t))[0];
       if (clash) {
         await openCase(
           t,
@@ -209,7 +256,7 @@ export async function recordPayment(staffId: string, input: RecordInput): Promis
   // The audit trail is written after the decision has actually committed.
   if (!outcome.ok) return outcome;
   if (outcome.outcome === "part_paid") {
-    await audit(staffId, "payment.recorded", input.requestId, `${input.amountMinor} of ${agreement.amountMinor}`);
+    await audit(staffId, "payment.recorded", input.requestId, `${input.amountMinor} of ${agreement.farmerTotalMinor}`);
   } else if (outcome.outcome === "case_opened") {
     await audit(staffId, "payment.case_opened", input.requestId, outcome.message);
   } else {
@@ -218,20 +265,32 @@ export async function recordPayment(staffId: string, input: RecordInput): Promis
   return outcome;
 }
 
-/** Agreements with money still owed, for the staff payments screen. */
+/**
+ * Agreements with money still owed, for the staff payments screen.
+ *
+ * Both figures, because they are different amounts and the screen needs both: `amountMinor` is
+ * what the provider is owed, `farmerTotalMinor` is what the farmer actually has to pay — Sagora's
+ * fee is added on top of the price rather than taken out of it (Karim, 23 November 2026). What is
+ * still to collect is measured against the farmer's total, which is what recordPayment books
+ * against.
+ */
 export async function awaitingPayment(): Promise<{
-  requestId: string; reference: string; businessName: string; amountMinor: number; receivedMinor: number; booked: boolean;
+  requestId: string; reference: string; businessName: string; amountMinor: number; feeMinor: number;
+  farmerTotalMinor: number; receivedMinor: number; booked: boolean;
 }[]> {
-  const rows = await db.all(`SELECT a.request_id, a.amount_minor, r.reference, b.name AS business_name
+  const rows = await db.all(`SELECT a.request_id, a.amount_minor, a.fee_minor, r.reference, b.name AS business_name
        FROM agreement a JOIN service_request r ON r.id = a.request_id
        JOIN provider_business b ON b.id = a.business_id
-       ORDER BY a.accepted_at DESC`,) as { request_id: string; amount_minor: number; reference: string; business_name: string }[];
+       ORDER BY a.accepted_at DESC`,) as
+    { request_id: string; amount_minor: number; fee_minor: number; reference: string; business_name: string }[];
   return Promise.all(
     rows.map(async (r) => ({
       requestId: r.request_id,
       reference: r.reference,
       businessName: r.business_name,
       amountMinor: Number(r.amount_minor),
+      feeMinor: Number(r.fee_minor),
+      farmerTotalMinor: Number(r.amount_minor) + Number(r.fee_minor),
       receivedMinor: await fundsFor(r.request_id),
       booked: Boolean(await bookingFor(r.request_id)),
     })),

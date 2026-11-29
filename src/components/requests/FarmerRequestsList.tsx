@@ -6,6 +6,7 @@ import { STATUS_LABEL, serviceLabel, type ServiceRequest } from "@/lib/requests"
 import { PageHead } from "@/components/app/Shell";
 import { Pager } from "@/components/app/Pager";
 import { landSize } from "@/lib/land-size";
+import { ZONE } from "@/lib/zone";
 
 const BOOK = [
   { service: "ploughing", title: "Book ploughing service", body: "Prepare your land for planting" },
@@ -16,14 +17,16 @@ const BOOK = [
 
 const fmt = (iso: string) =>
   new Date(iso + (iso.length === 10 ? "T00:00:00Z" : "")).toLocaleDateString("en-GB", {
-    day: "2-digit", month: "short", year: "numeric", timeZone: "UTC",
+    day: "2-digit", month: "short", year: "numeric", timeZone: ZONE,
   });
 
 /**
- * The My requests screen's content. On its own because a request opens as a window over it, as
- * the design draws every detail window: the list stays behind, blurred.
+ * The My requests screen's content. A whole row is one link to the request's own page, where the
+ * farmer sees who answered and can edit or withdraw it: one way in, not two.
  */
-export function FarmerRequestsList({ rows, page, pages, justCreated }: {
+export function FarmerRequestsList({ rows, page, pages, justCreated, responses = {} }: {
+  /** How many providers have answered each request, by id, so the list says it without opening one. */
+  responses?: Record<string, number>;
   rows: ServiceRequest[]; page: number; pages: number; justCreated?: string;
 }) {
   return (
@@ -62,21 +65,20 @@ export function FarmerRequestsList({ rows, page, pages, justCreated }: {
                   <th scope="col">Farm size</th>
                   <th scope="col">Preferred date</th>
                   <th scope="col">Status</th>
-                  <th scope="col"><span className="sr-only">Open</span></th>
+                  <th scope="col">Responses</th>
                 </tr>
               </thead>
               <tbody>
                 {rows.map((r) => (
-                  <tr key={r.id}>
-                    <td><span className="table__ref"><ServiceIcon service={r.service} /><Link href={`/farmer/requests/${r.id}`}>{r.reference}</Link></span></td>
+                  <tr key={r.id} className="table__row--link">
+                    {/* One real link, stretched over the row by CSS, so tapping anywhere opens it. */}
+                    <td><span className="table__ref"><ServiceIcon service={r.service} /><Link href={`/farmer/requests/${r.id}`} className="table__stretch">{r.reference}</Link></span></td>
                     <td>{serviceLabel(r.service)}</td>
                     <td>{districtLabel(r.district)}</td>
                     <td className="table__size">{landSize(r.acres)}</td>
                     <td>{fmt(r.preferredDate)}</td>
                     <td><span className={`pill pill--${r.status}`}>{STATUS_LABEL[r.status]}</span></td>
-                    <td className="table__go">
-                      <Link href={`/farmer/requests?${page > 1 ? `page=${page}&` : ""}open=${r.id}`} aria-label="Request details"><Icon name="chevron" size={24} /></Link>
-                    </td>
+                    <td>{responses[r.id] ? `${responses[r.id]} ${responses[r.id] === 1 ? "provider" : "providers"}` : "None yet"}</td>
                   </tr>
                 ))}
               </tbody>

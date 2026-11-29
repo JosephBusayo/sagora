@@ -3,13 +3,17 @@ import { PendingButton } from "@/components/app/PendingButton";
 import type { Metadata } from "next";
 import Image from "next/image";
 import { redirect } from "next/navigation";
-import { BUSINESS_TYPES, DISTRICTS, PRICING_BASES, SERVICES, ensureBusiness, getBusinessForUser, optionLabel, type BusinessStatus } from "@/lib/business";
+import { BUSINESS_TYPES, DISTRICTS, OPERATING_DISTRICTS, PRICING_BASES, SERVICES, ensureBusiness, getBusinessForUser, optionLabel, type BusinessStatus } from "@/lib/business";
 import { documentKindLabel, listDocuments } from "@/lib/business-documents";
 import { DocumentsSection } from "@/components/setup/DocumentsSection";
 import { requireProvider } from "@/lib/session";
 import { endSessions, membershipFor, removedFrom } from "@/lib/team";
 import { SetupForm } from "@/components/setup/SetupForm";
 import { signOut } from "../actions";
+import { randomUUID } from "node:crypto";
+import { AVAILABILITY, SERIAL_STATES, listAssets, kindLabel } from "@/lib/equipment";
+import { offerableServices } from "@/lib/pairing";
+import { MachinesStep } from "@/components/setup/MachinesStep";
 
 export const metadata: Metadata = { title: "Set up your business" };
 
@@ -47,15 +51,23 @@ export default async function Page() {
   const editable = b.status === "draft" || b.status === "changes_requested";
   const info = b.status === "draft" ? null : STATUS[b.status];
   const docs = await listDocuments(b.id);
+  // What the business already has, and which services those machines make possible. The form
+  // offers only those, and the action checks the same thing again on submit. Judged on what is
+  // owned, not on Sagora's approval: nothing is approved yet while somebody is still applying.
+  const assets = await listAssets(b.id);
+  const readiness = await offerableServices(b.id, SERVICES.map((x) => x.id));
 
   return (
     <main className="setup">
       <div className="setup__card">
-        <Image src="/brand/logo-wordmark.png" alt="Sagora" width={150} height={36} />
-        <h1 className="auth__title setup__title">{editable ? "Set up your business" : b.name}</h1>
-        {b.status === "draft" ? (
-          <p className="auth__subtitle">Tell us about your business. Sagora reviews it before you can receive requests.</p>
-        ) : null}
+        {/* Centred, as the sign-in screens and the Add machine window both are. */}
+        <div className="setup__head">
+          <Image src="/brand/logo-wordmark.png" alt="Sagora" width={150} height={36} />
+          <h1 className="auth__title setup__title">{editable ? "Set up your business" : b.name}</h1>
+          {b.status === "draft" ? (
+            <p className="auth__subtitle">Tell us about your business. Sagora reviews it before you can receive requests.</p>
+          ) : null}
+        </div>
 
         {info ? (
           <section className={`setup__status setup__status--${b.status}`} aria-live="polite">
@@ -68,22 +80,41 @@ export default async function Page() {
 
         {editable ? (
           <>
-          <DocumentsSection docs={docs.map((d) => ({ id: d.id, kind: d.kind, kindLabel: documentKindLabel(d.kind), fileName: d.fileName }))} />
           <SetupForm
-            initial={{ name: b.name, phone: b.phone, email: b.email, district: b.district, town: b.town, services: b.services, description: b.description,
+            initial={{ name: b.name, phone: b.phone, email: b.email, district: b.district, town: b.town,
+              officeAddress: b.officeAddress, operatingDistricts: b.operatingDistricts,
+              services: b.services, description: b.description,
               businessType: b.businessType, authorisedName: b.authorisedName, authorisedRole: b.authorisedRole, pricingBasis: b.pricingBasis,
               includedCosts: b.includedCosts, depositTerms: b.depositTerms, cancellationTerms: b.cancellationTerms }}
             districts={DISTRICTS}
-            services={SERVICES}
+            operatingDistricts={OPERATING_DISTRICTS}
+            services={SERVICES.map((x) => {
+              const r = readiness.find((y) => y.service === x.id);
+              return { id: x.id, label: x.label, ready: r?.ready ?? false, summary: r?.summary ?? x.label };
+            })}
             businessTypes={BUSINESS_TYPES}
             pricingBases={PRICING_BASES}
+            machineCount={assets.length}
+            documents={
+              <DocumentsSection docs={docs.map((d) => ({ id: d.id, kind: d.kind, kindLabel: documentKindLabel(d.kind), fileName: d.fileName }))} />
+            }
+            machines={
+              <MachinesStep
+                machines={assets.map((a) => ({ id: a.id, name: a.name, kindLabel: kindLabel(a.kind), variant: a.variant }))}
+                services={SERVICES.map((x) => ({ id: x.id, label: x.label }))}
+                availability={AVAILABILITY.map((a) => ({ ...a }))}
+                serialStates={SERIAL_STATES.map((x) => ({ ...x }))}
+                submissionKey={randomUUID()}
+              />
+            }
           />
           </>
         ) : (
           <dl className="setup__summary">
             <dt>Phone</dt><dd>{b.phone}</dd>
             <dt>Email</dt><dd>{b.email}</dd>
-            <dt>Location</dt><dd>{b.town}, {b.district}</dd>
+            <dt>Office</dt><dd>{[b.officeAddress, b.town, b.district].filter(Boolean).join(", ")}</dd>
+            <dt>Districts you work in</dt><dd>{b.operatingDistricts.join(", ") || "None chosen yet"}</dd>
             <dt>Services</dt><dd>{b.services.map((s) => SERVICES.find((x) => x.id === s)?.label ?? s).join(", ")}</dd>
             {b.description ? (<><dt>About</dt><dd>{b.description}</dd></>) : null}
             {b.businessType ? (<><dt>Kind of business</dt><dd>{optionLabel(BUSINESS_TYPES, b.businessType)}</dd></>) : null}

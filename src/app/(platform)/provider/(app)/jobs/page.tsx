@@ -10,8 +10,11 @@ import { districtLabel } from "@/lib/business";
 import { serviceLabel } from "@/lib/requests";
 import { getAsset, selectableAssets } from "@/lib/equipment";
 import { listMembers } from "@/lib/team";
-import { JOB_STATUS_LABEL, READY_CHECKS, atRiskAssets, listJobs, machineChanges, type JobStatus } from "@/lib/jobs";
+import { dispatchBlockers, JOB_STATUS_LABEL, READY_CHECKS, atRiskAssets, listJobs, machineChanges, type JobStatus } from "@/lib/jobs";
+import { flagsForJob, openOnly } from "@/lib/flags";
+import { allocationFor, sharePercent } from "@/lib/revenue";
 import { JobsList, type JobView } from "@/components/jobs/JobsList";
+import { ZONE } from "@/lib/zone";
 
 export const metadata: Metadata = { title: "Jobs" };
 export const dynamic = "force-dynamic";
@@ -19,10 +22,10 @@ export const dynamic = "force-dynamic";
 type Filters = { page?: string; service?: string; district?: string; status?: string; open?: string };
 
 const fmt = (iso: string | null) =>
-  iso ? new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }) : null;
+  iso ? new Date(iso + "T00:00:00Z").toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric", timeZone: ZONE }) : null;
 
 const stamp = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Africa/Freetown" }) : null;
+  iso ? new Date(iso).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: ZONE }) : null;
 
 export default async function Page({ searchParams }: { searchParams: Promise<Filters> }) {
   const { user, business, permission } = await requireWorkspace();
@@ -58,6 +61,25 @@ export default async function Page({ searchParams }: { searchParams: Promise<Fil
       assetNames: names,
       operatorName: members.find((m) => m.id === j.operatorId)?.name ?? null,
       atRisk: await atRiskAssets(business.id, j),
+      // "A new blocking fault must flag existing bookings for action rather than cancelling them
+      // silently." This is where the provider finds the action waiting for them.
+      flags: openOnly(await flagsForJob(j.id)).map((f) => ({ id: f.id, cause: f.cause, reason: f.reason })),
+      // Everything that would stop the machine leaving the yard, in the words the server would use
+      // to refuse it, so the screen and the server cannot say different things.
+      blockers: await dispatchBlockers(business.id, j.id),
+      allocation: await (async () => {
+        const a = await allocationFor(j.id, j.assetIds);
+        return {
+          stated: a.stated,
+          shares: a.shares.map((sh) => ({
+            equipmentId: sh.equipmentId,
+            // The same lookup the Committed line uses, so a share is labelled with the name the
+            // provider just read two lines above it.
+            name: names[j.assetIds.indexOf(sh.equipmentId)] ?? "Equipment",
+            percent: sharePercent(sh.shareBp),
+          })),
+        };
+      })(),
       privateCustomer: j.privateCustomer,
       changes: (await machineChanges(j.id)).map((c) => `${fmt(c.at.slice(0, 10))}: ${c.detail}`),
       reportedAcres: j.reportedAcres,

@@ -1,10 +1,25 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { ZONE } from "@/lib/zone";
 
 type Line = { label: string; value: string };
 
-const text = (el: Element | null | undefined) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
+/**
+ * An element's words, as somebody reads them.
+ *
+ * Anything marked `data-prose-skip` is left out. A tooltip lives inside its field's label so it
+ * sits beside the words it explains, which meant a whole sentence of explanation was being read
+ * back as part of the question here: "Registration or serial numberThe number stamped on the
+ * machine itself…". The label is the question; the hint is an aside.
+ */
+const text = (el: Element | null | undefined) => {
+  if (!el) return "";
+  if (!el.querySelector("[data-prose-skip]")) return (el.textContent ?? "").replace(/\s+/g, " ").trim();
+  const copy = el.cloneNode(true) as Element;
+  copy.querySelectorAll("[data-prose-skip]").forEach((n) => n.remove());
+  return (copy.textContent ?? "").replace(/\s+/g, " ").trim();
+};
 
 /** The question a field answers: its own label, or, for a chip or tick box, its group's. */
 function questionOf(el: HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement): string {
@@ -29,7 +44,7 @@ function linesOf(form: HTMLFormElement): Line[] {
       value = text(el.labels?.[0]) || (el.type === "checkbox" ? "Yes" : el.value);
     } else if (el instanceof HTMLInputElement && el.type === "password") value = el.value ? "••••••••" : "";
     else if (el instanceof HTMLInputElement && el.type === "date" && el.value) {
-      value = new Date(el.value + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+      value = new Date(el.value + "T00:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: ZONE });
     } else value = el.value.trim();
     if (!value) continue;
     // A unit beside a number reads as one answer: "5 hectares", not two lines.
@@ -39,15 +54,18 @@ function linesOf(form: HTMLFormElement): Line[] {
       continue;
     }
 
-    const label = questionOf(el) || el.name;
+    // A field with no question of its own — a single tick box whose own words are the whole
+    // sentence — is shown as that sentence. Never as its form field name: "confirmCapacity" in
+    // front of a provider is a leak, not a label.
+    const label = questionOf(el);
     // Several ticks under one question read as one line.
-    const same = seen.get(label);
+    const same = label ? seen.get(label) : undefined;
     if (same && el instanceof HTMLInputElement && el.type === "checkbox") {
       same.value += `, ${value}`;
       continue;
     }
     const line = { label, value };
-    seen.set(label, line);
+    if (label) seen.set(label, line);
     lines.push(line);
   }
   return lines;
@@ -106,9 +124,9 @@ export function CheckFirst({ title = "Check before sending", action = "Confirm a
             <h2 className="confirm__title">{title}</h2>
             <p className="confirm__body">Make sure everything is right. Nothing is sent until you confirm.</p>
             <div className="detail-list check-first__list">
-              {pending.lines.map((l) => (
-                <div key={l.label} className="detail-row">
-                  <span className="detail-row__label">{l.label}</span>
+              {pending.lines.map((l, i) => (
+                <div key={`${l.label}-${i}`} className={`detail-row${l.label ? "" : " detail-row--statement"}`}>
+                  {l.label ? <span className="detail-row__label">{l.label}</span> : null}
                   <span className="detail-row__value">{l.value}</span>
                 </div>
               ))}

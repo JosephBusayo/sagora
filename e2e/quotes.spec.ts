@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { confirmChecks, completeApplication } from "./checks";
+import { completeApplication, confirmChecks, pickWork } from "./checks";
 import { testAll, testGet, testRun } from "./testdb";
 import fs from "node:fs";
 import path from "node:path";
@@ -114,7 +114,7 @@ test.beforeAll(async ({ browser }) => {
   await enterCode(f.page, FARMER.email);
 
   await f.page.goto("/farmer/book");
-  await f.page.getByLabel("What work do you need?").selectOption("ploughing");
+  await pickWork(f.page, "ploughing");
   await f.page.getByLabel("Land size").fill("6");
   await f.page.getByLabel("Easy access").check();
   await f.page.getByLabel("Cleared").check();
@@ -195,8 +195,11 @@ test("the farmer compares both quotes and accepts one", async ({ page, browser }
   await signInFarmer(page);
   await page.goto("/farmer/requests");
   await page.getByRole("link", { name: reference }).click();
-  await expect(page.getByRole("heading", { name: "Request details" })).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "Request details" }).getByText(reference)).toBeVisible();
+  // The request is its own page, with who answered first.
+  await expect(page.getByRole("heading", { name: "People interested in your request" })).toBeVisible();
+  await expect(page.getByText(`Request ${reference}`)).toBeVisible();
+  await expect(page.getByRole("list", { name: "Provider responses" })).toContainText("2 quotes received");
+  await expect(page.getByRole("link", { name: "Review quotes" })).toBeVisible();
   await expect(page.getByText("Le 1,200.50")).toBeVisible();
   await expect(page.getByText("Le 1,350.00")).toBeVisible();
   await page.waitForLoadState("networkidle");
@@ -245,7 +248,7 @@ test("an expired quote cannot be accepted", async ({ page, browser }) => {
   const f = await fresh(browser);
   await signInFarmer(f.page);
   await f.page.goto("/farmer/book");
-  await f.page.getByLabel("What work do you need?").selectOption("ploughing");
+  await pickWork(f.page, "ploughing");
   await f.page.getByLabel("Land size").fill("2");
   await f.page.getByLabel("Easy access").check();
   await f.page.getByLabel("Cleared").check();

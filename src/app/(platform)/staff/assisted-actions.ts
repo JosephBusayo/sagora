@@ -4,7 +4,7 @@ import { flash } from "@/lib/flash";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { DISTRICTS, SERVICES } from "@/lib/business";
+import { OPERATING_DISTRICTS, SERVICES } from "@/lib/business";
 import type { FormState } from "@/lib/auth-flows";
 import { confirmOnBehalf } from "@/lib/jobs";
 import { chiefdomFits } from "@/lib/chiefdoms";
@@ -12,6 +12,7 @@ import { LAND_ACCESS, LAND_CLEARANCE, LAND_CONDITION, cropMissing, needsCrop } f
 import { notify } from "@/lib/outbox";
 import { acceptQuote, getQuote } from "@/lib/quotes";
 import { createRequest, getById, logContact, openRequestsForPhone, providersCovering, serviceLabel } from "@/lib/requests";
+import { recordRouting } from "@/lib/routing";
 import { requireStaff } from "@/lib/session";
 import { db } from "@/lib/db";
 import { landSize, landUnit, toAcres } from "@/lib/land-size";
@@ -33,7 +34,9 @@ const schema = z.object({
   landAccess: z.string().refine(oneOf(LAND_ACCESS), "Choose the land access"),
   landCondition: z.string().refine((v) => !v || oneOf(LAND_CONDITION)(v), "Choose the land condition"),
   landClearance: z.string().refine(oneOf(LAND_CLEARANCE), "Choose the land clearance"),
-  district: z.enum(DISTRICTS, { error: "Choose the district" }),
+  // The same three districts the farmer-facing form offers: a request taken over the phone is
+  // the same request.
+  district: z.enum(OPERATING_DISTRICTS, { error: "Choose the district" }),
   chiefdom: z.string().max(100),
   village: z.string().min(2, "Enter the village or town").max(100),
   preferredDate: z.string().min(1, "Choose a date").refine((v) => v >= today(), "Choose a date in the future"),
@@ -72,7 +75,14 @@ export async function createAssistedAction(_prev: FormState, fd: FormData): Prom
     submissionKey: str(fd, "submissionKey"),
     assisted: { by: staff.id, callerName: d.callerName, callerRelation: d.callerRelation, mayAccept: d.mayAccept },
   });
-  for (const p of await providersCovering(d)) {
+  const covering = await providersCovering(d);
+  // The same record as a farmer's own request. A request taken on the phone is routed by exactly
+  // the same rule, so it would be odd for only one of the two to be explainable afterwards.
+  await recordRouting(
+    { id: created.id, district: d.district, service: d.service },
+    covering.map((c) => c.businessId),
+  );
+  for (const p of covering) {
     await notify({
       kind: "request.new",
       dedupeKey: `request.new:${created.id}:${p.businessId}`,

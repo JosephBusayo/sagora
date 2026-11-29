@@ -8,6 +8,7 @@ import { parseAmount } from "@/lib/money";
 import { notify } from "@/lib/outbox";
 import { recordPayment, resolveCase } from "@/lib/payments";
 import { contactsFor, tellBooked } from "@/lib/payment-notices";
+import { sendApprovedPayout } from "@/lib/monime-payouts";
 import {
   approveRelease, closePayoutRequest, getRelease, markSent, prepareRefund, resolveDispute, preparePayout, reviseAmount, voidRelease,
 } from "@/lib/settlement";
@@ -60,9 +61,17 @@ export async function prepareRefundAction(fd: FormData) {
 
 export async function approveReleaseAction(fd: FormData) {
   const staff = await requireFinance();
-  const r = await approveRelease(staff.id, str(fd, "id"));
+  const id = str(fd, "id");
+  const r = await approveRelease(staff.id, id);
+  // Approval is still what authorises the money leaving. With automatic payouts switched on,
+  // Monime carries it out from here; otherwise this does nothing and somebody sends it by hand.
+  let note = r.ok ? "Approved. It can now be sent." : r.reason;
+  if (r.ok) {
+    const sent = await sendApprovedPayout(id);
+    if (sent.sent) note = "Approved, and sent to Monime. It will show as sent once Monime confirms it.";
+  }
   revalidatePath("/staff/payments");
-  await back("releases", r.ok ? "Approved. It can now be sent." : r.reason, r.ok ? "ok" : "err");
+  await back("releases", note, r.ok ? "ok" : "err");
 }
 
 export async function reviseReleaseAction(fd: FormData) {
@@ -131,7 +140,15 @@ export async function resolveDisputeAction(fd: FormData) {
     const who = await contactsFor(requestId);
     const text = outcome === "refund" ? `Sagora has decided to refund the farmer. Note: ${note}` : `Sagora has decided the work stands, and the provider will be paid. Note: ${note}`;
     for (const to of [who?.farmerEmail, who?.providerEmail]) {
-      if (to) await notify({ kind: "job.dispute_resolved", to, subject: `The concern on ${who?.reference} is resolved`, text });
+      // The same key for both people: since migration 036 the key is unique per recipient, so
+      // one decision reaches each of them exactly once.
+      if (to) {
+        await notify({
+          kind: "job.dispute_resolved",
+          dedupeKey: `job.dispute_resolved:${requestId}:${outcome}`,
+          to, subject: `The concern on ${who?.reference} is resolved`, text,
+        });
+      }
     }
   }
   revalidatePath("/staff/payments");

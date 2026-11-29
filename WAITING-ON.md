@@ -1,7 +1,157 @@
 # Waiting on
 
 Everything the build needs from someone else. Stand-ins are in place so nothing is blocked;
-each one is a swap, not a rewrite. Updated 13 Nov 2026.
+each one is a swap, not a rewrite. Updated 24 Nov 2026.
+
+## 24 Nov 2026: who may see one machine, and should packages stay all-or-nothing?
+
+**Both built. Neither is blocking; both are Karim's to confirm.**
+
+**The asset-owner viewer** (A15) is a grant per machine per email address, made by the business that
+owns the machine. The case it is for: a donor or lessor who paid for a tractor and is entitled to
+know how it is used. They see its condition, how many days it has worked and how many days it has
+been out of action. They see nothing of the provider's farmers, prices, other equipment or
+location, and they need no Sagora account — there is no join from the grant table to a request, a
+quote or a farmer, which is the only honest way to meet "scoped to named assets only".
+
+**What Karim needs to decide:** whether a viewer should get a login and a screen of their own, or
+whether a figure read out on a call is enough for the pilot. Today it is the latter: the data is
+there and queryable, with no viewer-facing page.
+
+**Routing is now logged** (A01). Every provider gets a row per request — told, eligible but not
+told, or not eligible and why, in words. It is written at the moment the decision is made, so it
+still explains a request from last month whose coverage has changed since; `db:why-no-match` could
+only ever reconstruct it against coverage as it stands now. The admin screen also lists open
+requests **no approved provider can quote**, which is a coverage gap somebody can act on. Worth
+watching during the pilot: it answers "is Sagora quietly dropping work" without anyone asking.
+
+## 24 Nov 2026: how long do we hold the machines before the farmer pays?
+
+**A default is in place and the deadline is shown to the farmer. Karim sets the number.**
+
+Until now an accepted quote held its machines for ever. The holds converted to the booking and the
+job owned the dates whether or not the farmer ever paid — which is the most expensive thing that
+can happen to a provider, because the tractor is unavailable and nobody is paying for it.
+
+`payment_window_hours` defaults to **48**, matching the quote window so a farmer deals with one
+number rather than two, and capped at the start of the work: a deadline falling after the work was
+due to begin would hold a machine for a day that has already gone.
+
+When it lapses, the **reservation** is released and the **agreement survives**. The price, the plan
+and who agreed it are facts, and the farmer may still want the work; only the claim on the calendar
+goes, because somebody else could be using that tractor. The farmer is shown the deadline before it
+passes and told plainly when it has.
+
+**What Karim needs to decide:** whether 48 hours is right for a farmer paying by mobile money from
+a village, and whether a part payment should extend it. Today a part payment does not — the window
+runs from acceptance and only a confirmed booking stops it.
+
+## 24 Nov 2026: who earned what, on a job with two machines?
+
+**Built as the handover specifies, with an even split assumed until a provider says otherwise.**
+
+A14 asks for revenue per machine "net of fees and attributable refunds", with allocations that
+reconcile and anything unallocated "shown and excluded rather than quietly spread". All of that is
+built. Two choices worth confirming:
+
+- **An unstated split is an even one**, and the Reports screen says so in as many words rather than
+  presenting a guess as a finding. A provider can state shares per machine on a finished job, and
+  they may come to less than 100% — the remainder then shows as a "Not allocated" row.
+- **A refund decides where a loss falls, not how much was earned.** A payout's net is already net of
+  refunds, because a refund can only be prepared while money is still held and therefore always
+  precedes the payout. Subtracting it again would count it twice. So a refund named to one machine
+  is added back, the job is divided, and that machine then carries its own refund — the loss lands
+  where it belongs and the totals still come to what was actually paid out.
+
+**What Karim needs to decide:** nothing blocking. Worth telling him that per-machine revenue counts
+**settled payouts only**, so the figures lag the work by however long the payout queue takes. An
+accepted price is not revenue and a confirmed booking is not revenue, because either can still
+become a refund.
+
+## 24 Nov 2026: must one provider cover every stage of a package?
+
+**Built as the handover specifies. Karim should know what it costs before it bites.**
+
+Requests can now ask for several operations at once — ploughing, then harrowing, then planting on
+the same field — and the handover's rule is all-or-nothing: "all stages must be covered before the
+package is quoted." That is what is built. A provider who ploughs and harrows but does not plant
+never sees a plough-and-plant request, is never emailed about one, and cannot quote one if they
+reach the form by hand.
+
+**The cost.** Three providers are approved for the pilot. A three-stage package needs one of them
+to cover all three stages in that district, and if none does, the farmer gets no quotes at all and
+no explanation of why. The strict rule is right for the farmer who would otherwise have to
+coordinate two providers themselves; it is wrong if it means nothing can be sold.
+
+**What Karim needs to decide:** whether a provider may quote the stages they can do and leave the
+farmer to fill the gap. If yes, the change is to the browse filter and the quote gate only — the
+reservation, the per-stage plan and the pricing already work stage by stage and would not move.
+
+Two lesser decisions taken as defaults alongside it, both changeable settings:
+
+| Setting | Default | Why that number |
+|---|---|---|
+| `travel_setup_days` | **1** | The days either side of a job are no longer offered as free. Sierra Leone's districts are large and a tractor moving between two farms is not available for either on the day it travels. One day each side is the conservative guess; Karim may know it is two in the rains |
+| `capacity_fresh_hours` | **24** | A provider states at quotation that the machines are working and free of outside commitments. That statement goes stale after a day and then blocks the **dispatch** — not the acceptance, because a farmer should not lose an agreed price over an unclicked button. A day is short enough to mean something and long enough that quoting three requests in an afternoon takes one confirmation |
+| `payment_window_hours` | **48** | How long the machines stay held after acceptance with nothing paid. See the entry above |
+
+A request may carry at most four operations (`MAX_OPERATIONS`). Beyond that the last stage's
+machines would be held months out on a guess, which is not capacity.
+
+## 23 Nov 2026: when should an unconfirmed pairing stop a quote?
+
+**A default is in place. Karim decides when to switch it on.**
+
+The handover is clear that it should: "wrong or unknown compatibility blocks quotation" (A12), and
+equally clear that the shortcut is forbidden — "a catalogue match does not prove compatibility",
+and "developers must verify the actual model pairing rather than treating a generic type as an
+engineering approval".
+
+Both of those together mean the rule cannot simply be switched on. No provider on Sagora has
+recorded a pairing yet, so enforcing it today would stop every quote on the platform, and
+auto-approving every pairing of the right type to avoid that is exactly what the handover forbids.
+
+So it is a setting, `pairing_enforced`, and it is **off**:
+
+- **Off** (today) — a quote with an unconfirmed pairing still sends, and the provider is told, on
+  the quote and on their equipment screen, that nobody has confirmed the two pieces fit.
+- **On** — the same case is refused, naming the implement and the machine.
+
+Readiness is shown either way: a provider sees "Ploughing ready" or "Harrowing missing a harrow"
+across the top of their register, so the gap is visible before it costs them a job.
+
+**What Karim needs to decide:** when providers have had long enough to record their pairings, and
+whether that is a date or a judgement call per provider. Until then the honest position is that
+Sagora knows which pairings are unverified and says so, rather than pretending to have checked.
+
+## 23 Nov 2026: do providers specialise, or does everyone do everything?
+
+**Open. Nothing has been changed while it is open — matching works as the brief specifies.**
+
+A planting request in Bombali was invisible to an approved Bombali provider. Nothing is broken:
+a provider is shown a request when one of their active coverage pairs matches it on **district
+and service**, and that provider covered Bombali for ploughing and harvesting but not planting.
+Chiefdom and village take no part in matching at all — they are there so a provider knows where
+they are driving and so staff can find the farm. `npm run db:why-no-match` prints, for every open
+request, who can see it and the reason for everyone who cannot.
+
+The rule itself is the brief's, not an assumption: "General requests go to eligible providers
+covering the district + service" (PROJECT.md §Requests & agreements). So service matching stays.
+
+What is actually open is whether it matters in practice:
+
+- **If most providers do all three services**, this is a data problem with a sharp edge. Planting
+  was added to Sagora after ploughing and harvesting, so every provider approved before that has
+  coverage rows for only those two. They look completely correct on their profile — approved, right
+  district — and planting work is silently invisible to them. Those providers need planting adding,
+  and it is worth asking whether a provider should be told "there are N requests in your district
+  you are not covered for" rather than seeing an empty list and assuming there is no work.
+- **If providers genuinely specialise**, the present behaviour is already right and the only thing
+  to fix is the one provider's coverage.
+
+Two related traps, which look identical to a provider from the outside and should be kept in mind
+whichever way the answer goes: a service added *after* approval is written as `pending` and brings
+in nothing until staff approve it, and a business not yet `approved` is shown nothing at all.
 
 ## 13 Nov 2026: two things to check on the live deployment
 

@@ -61,5 +61,9 @@ next-env.d.ts
 keystore.properties
 sagora-keys/
 
-# android/ and ios/ are tracked on this branch - this is where the app is built from - so the
+# android/ and ios/ are tracked on this branch — this is where the app is built from — so the
 # rules main carries for them deliberately do not come across.
+
+# Full-resolution photo originals dropped into public/img for conversion. The web-sized JPEGs
+# that come out of them live in public/auth and are committed; the 16MB sources are not.
+/public/img/*.png

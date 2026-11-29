@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireWorkspace } from "@/lib/guard";
-import { createPrivateJob, getJob, markMobilised, reportNoReplacement, reportWork, saveReadiness, scheduleJob, startWork } from "@/lib/jobs";
+import { createPrivateJob, getJob, markMobilised, reconfirmCapacity, reportNoReplacement, reportWork, saveReadiness, scheduleJob, startWork } from "@/lib/jobs";
 import { getAsset } from "@/lib/equipment";
 import { audit, DISTRICTS, SERVICES } from "@/lib/business";
 import { notify } from "@/lib/outbox";
@@ -49,6 +49,9 @@ export async function scheduleJobAction(_prev: FormState, fd: FormData): Promise
     if (row?.email) {
       await notify({
         kind: "job.machine_replaced",
+        // The change itself is the key, so a resubmitted form cannot send it twice while a
+        // genuine second swap later still reaches the farmer.
+        dedupeKey: `job.machine_replaced:${jobId}:${detail}`,
         to: row.email,
         subject: `Equipment has changed on ${row.reference}`,
         text: `${business.name} has changed the plan for ${row.reference}: ${detail}. Your price and terms have not changed.`,
@@ -72,8 +75,39 @@ export async function readinessAction(fd: FormData) {
 export async function mobiliseAction(fd: FormData) {
   const { user, business, permission } = await requireWorkspace();
   if (permission === "view_jobs") return;
-  const ok = await markMobilised(business.id, user.id, str(fd, "jobId"));
-  await flash(ok ? "Recorded: the equipment is on the way." : "Finish the readiness checks first.");
+  const result = await markMobilised(business.id, user.id, str(fd, "jobId"));
+  // The reason comes from the server rather than a guess here, because since the handover there are
+  // four different ways a dispatch can be stopped and "finish the readiness checks" is only one.
+  await flash(result.ok ? "Recorded: the equipment is on the way." : result.reason);
+  revalidatePath("/provider/jobs");
+}
+
+/**
+ * The provider looks at the machines again and says they are fit and free.
+ *
+ * "Capacity that has gone stale stays blocked until it is confirmed again." This is the confirming.
+ */
+/**
+ * Says what was done about a flagged booking.
+ *
+ * The text is required, because "resolved" with no account of what happened is indistinguishable
+ * from making the problem go away quietly — which is the thing the flag exists to prevent.
+ */
+export async function resolveFlagAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const { user, business, permission } = await requireWorkspace();
+  if (permission === "view_jobs") return { error: "You do not have permission to change bookings." };
+  const { resolveFlag } = await import("@/lib/flags");
+  const result = await resolveFlag(business.id, user.id, str(fd, "flagId"), str(fd, "resolution"));
+  if (!result.ok) return { error: result.reason };
+  revalidatePath("/provider/jobs");
+  return { notice: "Recorded. The booking is clear." };
+}
+
+export async function reconfirmCapacityAction(fd: FormData) {
+  const { user, business, permission } = await requireWorkspace();
+  if (permission === "view_jobs") return;
+  const ok = await reconfirmCapacity(business.id, user.id, str(fd, "jobId"));
+  await flash(ok ? "Confirmed. You can dispatch now." : "That job cannot be confirmed.");
   revalidatePath("/provider/jobs");
 }
 
@@ -151,4 +185,48 @@ export async function createPrivateJobAction(_prev: FormState, fd: FormData): Pr
   }
   await createPrivateJob(business.id, user.id, { ...parsed.data, acres: toAcres(parsed.data.acres, landUnit(values.unit)) });
   redirect("/provider/jobs");
+}
+
+/**
+ * Records how a job's earnings are divided between the machines that did it.
+ *
+ * A14: "where a job used several machines the allocation must reconcile, and anything not allocated
+ * must be shown and excluded rather than quietly spread." Shares may come to less than the whole —
+ * a provider who can only account for 80% of a job should be able to say so — and the rest then
+ * shows as not allocated on the Reports screen rather than being nudged into the nearest machine.
+ */
+export async function allocateRevenueAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const { user, business, permission } = await requireWorkspace();
+  if (permission === "view_jobs") return { error: "You do not have permission to change this." };
+
+  const jobId = str(fd, "jobId");
+  const job = await getJob(business.id, jobId);
+  if (!job) return { error: "That job is not yours." };
+
+  // Percentages on the form, basis points underneath: a three-machine job does not divide into
+  // whole percents, and rounding it in the form would be the quiet spreading A14 forbids.
+  const input: { equipmentId: string; shareBp: number }[] = [];
+  for (const equipmentId of job.assetIds) {
+    const raw = str(fd, `share-${equipmentId}`);
+    if (!raw) continue;
+    const percent = Number(raw);
+    if (!Number.isFinite(percent) || percent < 0 || percent > 100) {
+      return { fieldErrors: { [`share-${equipmentId}`]: "Enter a percentage between 0 and 100" } };
+    }
+    input.push({ equipmentId, shareBp: Math.round(percent * 100) });
+  }
+  if (input.length === 0) return { error: "Give at least one machine a share, or leave it to split evenly." };
+
+  const { setAllocation } = await import("@/lib/revenue");
+  const result = await setAllocation(business.id, user.id, jobId, input);
+  if (!result.ok) return { error: result.reason };
+
+  revalidatePath("/provider/jobs");
+  revalidatePath("/provider/reports");
+  const total = input.reduce((sum, x) => sum + x.shareBp, 0);
+  return {
+    notice: total === 10_000
+      ? "Saved. The whole job is accounted for."
+      : `Saved. ${(100 - total / 100).toFixed(2).replace(/\.00$/, "")}% is not allocated and will show separately in Reports.`,
+  };
 }

@@ -389,7 +389,19 @@ textarea.field__input, .staff__note { min-height: 86px; height: auto; padding: 1
 .setup__card { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 18px; }
 .setup__card--wide { max-width: 760px; }
 .setup__title { margin-top: 10px; }
-.setup__form { display: flex; flex-direction: column; gap: 18px; }
+/* Setting up a business is the Add machine form on a page: the same head, the same 22px column of
+   fields, the same pair of buttons. It wears `.form-soft` like every other long form, so there is
+   nothing here to drift out of step with them. The card already caps the width. */
+.setup__head { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+.setup__head .auth__subtitle { max-width: 420px; }
+.setup .form-soft { max-width: none; }
+/* The page background is nearly the field grey, so the fields take the darker one the sign-in
+   screens use. Inside the white blocks they go back to the ordinary grey, which is what the
+   Add machine window draws on its own white. */
+.setup { --color-field: #e7e8e2; }
+.setup__docs, .setup__machines { --color-field: #f6f6f6; }
+.setup .form-actions .button { flex: 1; min-width: 0; }
+.setup__later { width: 100%; margin-top: 13px; }
 .setup__buttons { display: flex; gap: 12px; flex-wrap: wrap; }
 .setup__buttons .button { flex: 1; min-width: 150px; }
 .button--ghost { background: transparent; color: var(--color-brand); border: 1px solid var(--color-brand); }
@@ -411,7 +423,7 @@ select.field__input { appearance: auto; }
 .setup__summary { display: grid; grid-template-columns: 140px 1fr; gap: 8px 16px; margin: 0; font: var(--text-input); }
 .setup__summary dt { color: var(--color-placeholder); }
 .setup__summary dd { margin: 0; overflow-wrap: anywhere; }
-.setup__signout { margin-top: 8px; }
+.setup__signout { margin-top: 8px; text-align: center; }
 .staff__item { padding: 18px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: var(--radius-field); display: flex; flex-direction: column; gap: 14px; }
 .staff__item h2 { margin: 0; font-size: 18px; }
 .staff__form { display: flex; flex-direction: column; gap: 8px; }
@@ -731,6 +743,8 @@ a.topbar__round:hover, a.topbar__user:hover { background: var(--color-hover); te
 .detail-row__label { display: flex; align-items: center; gap: 10px; color: var(--color-text-muted); font: 500 13px/21px var(--font-sans); }
 .detail-row__label .icon { color: var(--color-icon); flex: none; }
 .detail-row__value { max-width: 240px; color: var(--color-heading); font: 600 13px/21px var(--font-sans); text-align: right; }
+/* A line with no label of its own: the sentence is the whole row, so it reads across the width. */
+.detail-row--statement .detail-row__value { max-width: none; text-align: left; }
 /* Measured from the Requests design: banner 180px, circles 600 / 300 / 112, each
    shade lighter outwards. The outer circle is clipped by the banner. */
 .modal--request { max-width: 645px; padding: 0 22px 22px; }
@@ -764,25 +778,83 @@ a.topbar__round:hover, a.topbar__user:hover { background: var(--color-hover); te
 /* Pay now: the button on its own line under the payment status, with its note beneath. */
 .pay-online { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 14px 0 6px; }
 .pay-online .button { min-width: 220px; }
+/* Part payment beside full payment, each naming its own amount. They wrap on a phone rather
+   than squeezing two sums onto one line, where neither would be readable. */
+.pay-online__choices { display: flex; flex-wrap: wrap; gap: 12px; width: 100%; }
+.pay-online__choices .button { flex: 1 1 220px; }
 .quote-card__head p { margin: 0; color: var(--color-text-muted); font: var(--text-helper); }
 .quote-card__price { margin: 0; font: 600 20px/1.2 var(--font-sans); color: var(--color-brand); white-space: nowrap; }
 .quote-form { max-width: none; }
 .quote-summary { display: flex; flex-direction: column; gap: 14px; }
 
 /* -------- equipment register -------- */
-.equipment__top { display: flex; align-items: center; justify-content: flex-end; gap: 10px; min-height: 49px; margin: -72px 0 23px; }
+/* The filters carry labels above their boxes, so the bar lines up on the boxes' bottom edge, and
+   Add equipment is the boxes' height: one toolbar, not a button floating above it. */
+.equipment__top { display: flex; align-items: flex-end; justify-content: flex-end; gap: 10px; min-height: 49px; margin: -72px 0 23px; }
+.equipment__top > .button { flex: none; height: 50px; }
 .equipment-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(440px, 100%), 1fr)); gap: 13px 28px; }
 .asset { display: flex; flex-direction: column; gap: 12px; padding: 24px; background: var(--color-surface);
   border: 1px solid var(--color-hairline); border-radius: 16px; }
 .asset--retired { background: #fbfbf8; }
 .asset--retired .asset__title h3 { color: var(--color-text-muted); }
-.asset__head { display: flex; align-items: center; gap: 12px; }
+/* The name never gets less than 160px: on a narrow card the status pill drops under it instead of
+   squeezing the name into one letter per line. */
+.asset__head { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.asset__head > .pill { flex: none; }
 .asset__photo { flex: none; display: grid; place-items: center; width: 116px; height: 102px; border-radius: 22px; background: #eff2e0; outline: 2px solid #d9d9d9; }
-.asset__title { flex: 1; min-width: 0; }
-.asset__title h3 { margin: 0 0 4px; color: var(--color-card-title); font: 600 20px/31px var(--font-sans); overflow-wrap: anywhere; }
+.asset__title { flex: 1 1 160px; min-width: 0; }
+.asset__title h3 { margin: 0 0 4px; color: var(--color-card-title); font: 600 20px/31px var(--font-sans); overflow-wrap: break-word; }
+/* The search above the assisted-request form: one row, the same width as the form under it. */
+.caller-search { flex-direction: row; align-items: flex-end; gap: 10px; }
+.caller-search > .field { flex: 1 1 auto; min-width: 0; margin: 0; }
+.caller-search > .button { flex: none; height: 50px; }
+@media (max-width: 480px) { .caller-search { flex-direction: column; align-items: stretch; } }
 .asset__title p { display: flex; flex-wrap: wrap; gap: 4px 10px; margin: 0; color: var(--color-text-muted); font: 500 16px/24px var(--font-sans); }
 .asset__title p span { display: inline-flex; align-items: center; gap: 5px; }
 .asset__state { margin: 0; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+/* The approval line carries a sentence as well as a pill, so it reads as a paragraph rather
+   than forcing the explanation onto one long line beside the chip. */
+.asset__review { margin: 0; }
+
+/* A figure the form works out rather than asks for: the total of a quote. It reads like the
+   fields around it so the eye does not stop, but it is flat and uneditable so it is plainly an
+   answer rather than a question. */
+.field--computed .field__box--readonly { background: var(--color-surface-muted, #f6f7f0); border-style: dashed; align-items: center; }
+.field--computed output { display: block; width: 100%; font-weight: 600; color: var(--color-card-title); }
+.quote-covers .setup__checks { gap: 10px 20px; }
+
+/* Two photo slots side by side, each one a drop target. They stack on a phone, where dragging
+   is not a thing anyone does and the whole slot is a tap target instead. */
+.machine-photos__slots { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 8px; }
+.machine-photos__slot { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 150px; padding: 10px; border: 2px dashed var(--color-border); border-radius: 16px; background: var(--color-surface); text-align: center; }
+.machine-photos__slot--over { border-color: var(--color-primary, #4b6b23); background: #f2f6e8; }
+.machine-photos__slot--filled { border-style: solid; padding: 8px; }
+.machine-photos__img { width: 100%; height: 118px; object-fit: cover; border-radius: 10px; }
+.machine-photos__actions { display: flex; gap: 6px; margin-top: 8px; flex-wrap: wrap; justify-content: center; }
+.machine-photos__empty { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 100%;
+  padding: 14px 6px; border: 0; background: none; cursor: pointer; color: var(--color-text-muted); font: inherit; }
+.machine-photos__text { font-weight: 600; color: var(--color-card-title); }
+.machine-photos__input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+@media (max-width: 420px) {
+  .machine-photos__slots { grid-template-columns: 1fr; }
+}
+
+/* The attachment list, grouped into what Sagora sells today and everything else. */
+.asset-attachments__group + .asset-attachments__group { margin-top: 12px; }
+.field__label--soft { font-weight: 500; color: var(--color-text-muted); }
+
+/* The submitted photos, in the review queue. Small enough to scan a queue, and each one opens
+   full size in its own tab for a reviewer who wants to read a serial off the plate. */
+.equipment-review__photos { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+.equipment-review__photo { width: 108px; height: 80px; object-fit: cover; border-radius: 10px; border: 1px solid var(--color-border); }
+
+/* The three figures under the wallet's headline: what is waiting on a farmer, what is clearing,
+   and what has already gone out. Stacked on a phone, side by side once there is room. */
+.wallet__split { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; margin: 18px 0 0; padding-top: 16px; border-top: 1px solid var(--color-border); }
+.wallet__split dt { color: var(--color-text-muted); font: 500 14px/20px var(--font-sans); }
+.wallet__split dd { margin: 2px 0 0; color: var(--color-card-title); font: 600 20px/28px var(--font-sans); }
+.wallet__split .field__helper { margin-top: 2px; }
 .asset__notes { margin: 0; color: var(--color-text-muted); font: 400 13px/1.45 var(--font-sans); }
 .asset__faults { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px;
   border-top: 1px solid var(--color-hairline); padding-top: 12px; }
@@ -1098,7 +1170,11 @@ img, svg, video { max-width: 100%; }
 /* A label hidden for screen readers sits inside a scrolling table. Without a positioned parent
    it escapes the scroller and stretches the whole page sideways. */
 .table-card, .staff__item { position: relative; }
-.setup > *, .setup__card, .setup__card > *, .staff__item { min-width: 0; max-width: 100%; }
+/* The card keeps the width it was drawn at. This guard used to name `.setup__card` itself, which
+   set `max-width: 100%` over the 560px above and let the whole setup page run the width of the
+   screen — fields a foot long, nothing lining up with anything. It caps what is inside instead. */
+.setup > *, .setup__card, .setup__card > *, .staff__item { min-width: 0; }
+.setup > :not(.setup__card), .setup__card > *, .staff__item { max-width: 100%; }
 .staff__item { overflow-x: auto; }
 
 @media (max-width: 1023px) {
@@ -1222,6 +1298,33 @@ form.resend { margin: 0; }
 .app__content > .table-card:has(> .empty--card) { flex: 1; min-height: 480px; margin-bottom: 31px; }
 
 /* -------- small markers -------- */
+/* -------- the info icon beside a label, and what it says -------- */
+.hint { position: relative; display: inline-flex; vertical-align: middle; margin-left: 6px; }
+.hint__button {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; padding: 0; border: 0; border-radius: var(--radius-pill);
+  background: transparent; color: var(--color-placeholder); cursor: pointer;
+}
+.hint__button:hover, .hint__button:focus-visible { color: var(--color-brand); }
+.hint__bubble {
+  position: absolute; bottom: calc(100% + 8px); left: 50%; z-index: 30;
+  width: max-content; max-width: min(260px, 70vw); padding: 10px 12px;
+  transform: translateX(-50%);
+  background: var(--color-text); color: #fff;
+  border-radius: 10px; font: var(--text-helper); text-align: left;
+  /* Hidden without display:none, so a screen reader following aria-describedby still finds it. */
+  opacity: 0; visibility: hidden; transition: opacity .12s ease;
+}
+.hint__bubble--open { opacity: 1; visibility: visible; }
+.hint__bubble::after {
+  content: ""; position: absolute; top: 100%; left: var(--hint-arrow, 50%); margin-left: -5px;
+  border: 5px solid transparent; border-top-color: var(--color-text);
+}
+/* Near the left edge there is no room to centre it, so it hangs from the icon instead. */
+.hint--start .hint__bubble { left: 0; transform: none; }
+.hint--start .hint__bubble::after { left: 14px; }
+@media (prefers-reduced-motion: reduce) { .hint__bubble { transition: none; } }
+
 .field__helper--ok { color: var(--color-brand); }
 .field__helper--ok::before { content: "✓ "; }
 .table__tag { display: block; margin-top: 2px; font: 500 12px/1.3 var(--font-sans); color: var(--color-brand); }
@@ -1266,6 +1369,12 @@ form.resend { margin: 0; }
   .tables-labelled .table-card:not(.schedule) .table td + td { border-top: 1px solid var(--color-hairline); }
   .tables-labelled .table-card:not(.schedule) .table td[data-label]::before { content: attr(data-label); flex: none; color: #808080; font: 500 13px/21px var(--font-sans); text-align: left; }
   .tables-labelled .table-card:not(.schedule) .table td[data-label=""]::before { content: none; }
+  /* A cell written as a value with a note under it — "MM-QA-0001" over its request, "Full payment"
+     over "Mobile money" — is two lines separated by a <br>, and a flex row collapses that break and
+     stands them side by side instead. The note wraps onto its own line again here, under the value
+     it belongs to rather than beside it. */
+  .tables-labelled .table-card:not(.schedule) .table td { flex-wrap: wrap; }
+  .tables-labelled .table-card:not(.schedule) .table td > .field__helper { flex-basis: 100%; text-align: right; }
   .tables-labelled .table-card:not(.schedule) .table td[data-label=""] { justify-content: flex-end; }
 }
 
@@ -1340,8 +1449,12 @@ a.overview__card:hover { background: var(--color-hover); border-color: var(--col
   .wallet__label { padding: 20px; }
   .wallet__body { padding: 20px; }
   .notif { flex-wrap: wrap; padding: 14px 16px; }
+  /* The row wraps, but the message itself was still sharing line one with View and Mark as read,
+     which left it 48px wide and every word on a line of its own. It takes the rest of line one,
+     and the two buttons drop underneath it. */
+  .notif__body { flex-basis: calc(100% - 68px); }
+  .notif > form { flex: none; }
   .asset__photo { width: 72px; height: 72px; }
-  .asset__head { flex-wrap: wrap; }
   .settings-row { min-height: 0; }
   .settings-row__body h2 { font-size: 18px; line-height: 24px; }
   .settings-row__body p { font-size: 14px; line-height: 20px; }
@@ -1466,6 +1579,10 @@ button.chip:hover:not(:disabled) { background: #ececec; }
 .asset__gallery-add { width: 72px; }
 .asset__gallery-add .photo-pick__box { height: 72px; width: 72px; border-radius: 12px; padding: 0; font-size: 0; }
 .asset__gallery-add .field__label { display: none; }
+/* The tile is 72px square and shows the plus alone. font-size: 0 shrank the words but left their
+   white pill behind, which read as a blob stuck to the corner of the icon; this takes the label
+   out of the picture while leaving it for a screen reader. */
+.asset__gallery-add .photo-pick__text { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; background: none; }
 
 /* ==========================================================================
    "Make a quick request" — the voice-note flow, to the designer's screens
@@ -1658,7 +1775,31 @@ button.chip:hover:not(:disabled) { background: #ececec; }
 .doc-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .doc-list li { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between; }
 .doc-upload { display: grid; gap: 12px; }
-.doc-upload__pick { position: relative; justify-self: start; cursor: pointer; }
+/* A label, not a button. `.button` is `display: block`, and a button centres its own text while
+   a label does not — which is why this one sat in its top left corner. */
+.doc-upload__pick { position: relative; display: flex; align-items: center; justify-content: center; text-align: center; cursor: pointer; }
+/* While one slot is sending, neither takes a file: they share the one action. */
+.doc-upload__pick--off { opacity: 0.55; cursor: default; }
+/* One document slot: what it is for, what is in it, and the button that adds to it. */
+.doc-slot { display: grid; gap: 8px; }
+.doc-slot + .doc-slot { margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--color-hairline); }
+.doc-slot .field__helper { margin: 0; }
+.doc-slot .doc-list a { word-break: break-word; }
+/* -------- setup, in two steps -------- */
+/* The machines block matches the documents block: both are a thing being collected inside the
+   step that asks for it, so they should not look like two different kinds of panel. */
+.setup__machines { display: grid; gap: 12px; margin: 8px 0 24px; padding: 16px;
+  border: 1px solid #eef0e2; border-radius: var(--radius-field); background: #fff; }
+.setup__machines h2 { margin: 0; font-size: 18px; font-weight: 600; }
+.setup__machines .button { justify-self: start; }
+/* Centred over the fields, as the window's own head is. Staff reuse it as a plain section
+   heading, so only the one inside a setup step is centred. */
+.setup__step-title { margin: 0 0 4px; font: 600 18px/26px var(--font-sans); color: var(--color-title); }
+.setup .form-step > .setup__step-title { margin: 0 0 8px; text-align: center; }
+.setup__unavailable { font: var(--text-helper); color: var(--color-placeholder); }
+.setup__unavailable > summary { cursor: pointer; }
+.setup__unavailable ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 4px; }
+
 .fee-note { margin: 0 0 12px; }
 
 /* UC16: the connection notice, pinned to the top of the screen while it matters. */
@@ -1710,7 +1851,273 @@ button.chip:hover:not(:disabled) { background: #ececec; }
 .coverage-change { align-items: center; }
 .coverage-change__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
+/* Equipment waiting for approval: the reason field sits with its two buttons, and the whole
+   row stacks on a phone rather than squeezing a text box between them. */
+.equipment-review__form { display: flex; flex-direction: column; align-items: stretch; gap: 6px; min-width: 240px; }
+.equipment-review__form .field__input { height: 40px; padding: 0 12px; border: 1px solid var(--color-border); border-radius: 10px; background: var(--color-surface); }
+
 .guest__title { margin: 0 0 8px; font-size: 24px; font-weight: 600; }
+
+/* ---- Equipment and days on a quote (review with Karim, 22 Nov 2026) ---- */
+
+/* The provider's picker. Scrolls rather than pushing the price fields off a phone screen when a
+   business has a long register. */
+.quote-assets { border: 0; margin: 0; padding: 0; display: grid; gap: 8px; }
+.quote-assets__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; max-height: 240px; overflow-y: auto; }
+.quote-assets__list .readiness__item span { display: grid; gap: 2px; }
+.quote-assets__list .readiness__item strong { font: 500 15px/22px var(--font-sans); color: #191919; }
+.quote-assets__list .field__helper { margin: 0; }
+
+/* A package, priced stage by stage. Each stage is boxed because the dates and the price inside it
+   belong together: a provider reading back a three-stage plan has to be able to see at a glance
+   which price goes with which window. */
+.quote-stages { border: 0; margin: 0; padding: 0; display: grid; gap: 12px; }
+.quote-stages__stage {
+  display: grid; gap: 10px; padding: 12px; border-radius: 12px;
+  background: #f5f5f5; border: 1px solid #e6e6e6;
+}
+.quote-stages__name { margin: 0; font: 600 14px/20px var(--font-sans); color: #191919; }
+.quote-stages .field__helper { margin: 0; }
+
+/* A booking something has put in doubt. Warm rather than red: the work is still on, and the only
+   thing being asked for is an answer. */
+.flags { display: grid; gap: 10px; }
+.flags__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.flags__list li { display: grid; gap: 8px; padding: 10px 12px; border-radius: 10px; background: #fff8e6; border: 1px solid #f0dca8; }
+.flags__list strong { font: 500 14px/21px var(--font-sans); color: #191919; }
+.flags__resolve { display: grid; gap: 6px; }
+.flags__confirm { display: grid; gap: 8px; justify-items: start; }
+
+/* One machine, two providers. The owner's side of it. */
+.shares { display: grid; gap: 10px; }
+.shares__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.shares__list li { display: flex; align-items: center; gap: 10px; justify-content: space-between; flex-wrap: wrap; }
+.shares__who { display: grid; gap: 2px; }
+.shares__who strong { font: 500 14px/21px var(--font-sans); color: #191919; }
+
+/* The stages of a packaged quote: the same shape as the machine list beside it. */
+.offer__stages { display: grid; gap: 8px; margin: 0 0 12px; padding: 0; list-style: none; }
+.offer__stages li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.offer__stages strong { color: var(--color-heading); font: 600 13px/21px var(--font-sans); }
+.offer__stages span { color: var(--color-text-muted); font: 500 13px/21px var(--font-sans); }
+
+/* The same machines as the farmer reads them, in the quote card. No photographs: Karim asked for
+   the detail only, and a farmer on a slow connection should not wait on pictures to compare prices. */
+.offer__machines { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.offer__machines li { display: grid; gap: 2px; padding: 8px 10px; border-radius: 10px; background: #f5f5f5; }
+.offer__machines strong { font: 500 13px/20px var(--font-sans); color: #191919; }
+.offer__machines span { font: 400 12px/18px var(--font-sans); color: #808080; }
+
+/* How long is left to accept. Plain text, not a pill: it is a sentence, and it changes meaning
+   as it runs down. */
+.offer__deadline { margin: 8px 0 0; font: 500 13px/21px var(--font-sans); color: #8a6d00; }
+
+/* Both sides' details on one line each, so a coordinator can read a number off the screen while
+   holding a phone. */
+.inspections-list li { display: grid; gap: 4px; }
+
+/* ---- Who to ring, on each follow-up (Karim, 23 Nov 2026) ---- */
+
+/* One party per row, wrapping on a phone. The role is what tells a coordinator which of two
+   numbers they are looking at, so it leads and never wraps away from the name. */
+.queue__parties { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+.queue__parties li {
+  display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px;
+  padding: 7px 10px; border-radius: 10px; background: #f5f5f5;
+  font: 400 13px/20px var(--font-sans); color: #808080;
+}
+.queue__party-role {
+  flex: none; min-width: 64px; font-weight: 500; color: #567621; text-transform: uppercase;
+  font-size: 11px; letter-spacing: 0.04em;
+}
+.queue__party-name { font-weight: 500; color: #191919; }
+/* Dialling is the point, so the number is the thing that looks tappable, and is big enough to hit. */
+.queue__parties a { color: #024321; text-decoration: underline; padding: 2px 0; }
+.queue__parties .field__helper { margin: 0; font-size: 12px; }
+
+/* ---- Quote breakdown and the inspection decision (handover, 23 Nov 2026) ---- */
+
+/* The three figures a farmer agrees to: price, fee, total. The total is the one they pay, so it
+   is the one that carries weight, with a rule above it rather than a box around it. */
+.offer__breakdown { margin: 6px 0 14px; padding: 0; display: grid; gap: 4px; }
+.offer__breakdown > div { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; }
+.offer__breakdown dt { font: 400 14px/22px var(--font-sans); color: #808080; margin: 0; }
+.offer__breakdown dd { margin: 0; font: 400 14px/22px var(--font-sans); color: #191919; font-variant-numeric: tabular-nums; }
+.offer__breakdown-total { margin-top: 4px; padding-top: 7px; border-top: 1px solid #e5e5e5; }
+.offer__breakdown-total dt { font-weight: 500; color: #191919; }
+.offer__breakdown-total dd { font-weight: 600; font-size: 16px; }
+
+/* Two radio options, not a dropdown: the first question a provider answers about a farm. */
+.inspection__decide { display: grid; gap: 6px; border: 0; margin: 0 0 4px; padding: 0; }
+.inspection__decide legend { padding: 0; margin-bottom: 4px; }
+
+/* ---- Asset identity, from Karim's handover (23 Nov 2026) ---- */
+
+/* The facts a register has to know about one machine. A plain list, not cards: these are read
+   top to bottom when somebody is deciding whether this is the right tractor. */
+.asset__facts { display: grid; gap: 7px; margin: 14px 0; padding: 0; }
+.asset__facts > div { display: grid; grid-template-columns: 124px 1fr; gap: 12px; align-items: baseline; }
+.asset__facts dt { font: 500 12px/18px var(--font-sans); color: #808080; text-transform: uppercase; letter-spacing: 0.04em; }
+.asset__facts dd { margin: 0; font: 400 14px/20px var(--font-sans); color: #191919; }
+
+/* Specifications on the registration form, grouped so they read as one question about the kind
+   of machine rather than a run of unrelated fields. */
+.asset-specs { border: 1px solid #e5e5e5; border-radius: 12px; padding: 14px; margin: 0; display: grid; gap: 10px; }
+.asset-specs > legend { padding: 0 6px; }
+
+@media (max-width: 560px) {
+  .asset__facts > div { grid-template-columns: 1fr; gap: 1px; }
+}
+
+/* ---- Readiness and pairings (handover, 23 Nov 2026) ---- */
+
+/* What a provider is actually ready for, across the top of the register. A row of plain
+   statements rather than cards: it is read at a glance to find the gap, not studied. */
+.readiness-strip { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; padding: 0; }
+.readiness-strip li {
+  display: inline-flex; align-items: center; gap: 7px;
+  padding: 6px 12px; border-radius: 999px; border: 1px solid #e5e5e5;
+  font: 400 13px/18px var(--font-sans); background: #fff;
+}
+.readiness-strip__dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+.readiness-strip__ok { border-color: #c5dcc9; color: #024321; }
+.readiness-strip__ok .readiness-strip__dot { background: #2f8a4f; }
+.readiness-strip__gap { border-color: #e7d7bc; color: #7a5618; }
+.readiness-strip__gap .readiness-strip__dot { background: #c98a1f; }
+
+/* The verdicts recorded against one machine. */
+.pairings { margin: 16px 0; display: grid; gap: 8px; }
+.pairings__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 7px; }
+.pairings__list li { display: flex; align-items: flex-start; gap: 10px; }
+.pairings__text { display: grid; gap: 1px; font: 400 14px/20px var(--font-sans); }
+.pairings__add > summary { font: 500 14px/20px var(--font-sans); cursor: pointer; padding: 4px 0; }
+.shares__add > summary { font: 500 14px/20px var(--font-sans); cursor: pointer; padding: 4px 0; }
+.viewers { display: grid; gap: 10px; }
+.viewers__add > summary { font: 500 14px/20px var(--font-sans); cursor: pointer; padding: 4px 0; }
+.allocate > summary { font: 500 14px/20px var(--font-sans); cursor: pointer; padding: 4px 0; }
+.allocate .form-soft { display: grid; gap: 10px; margin-top: 8px; }
+
+/* The equipment detail window's four tabs. Real buttons in a tablist, so the window is reachable
+   from the keyboard and a screen reader is told which panel it is on. */
+/* Wraps rather than scrolls. Four tabs with the handover's own names need 383px and the window is
+   325px wide on a 390px phone, so one of them would sit off-screen behind a scroll nobody
+   signposted — and a tab nobody can see is a tab nobody uses. Two rows of two is plainer. */
+.tabs { display: flex; flex-wrap: wrap; gap: 2px; border-bottom: 1px solid #e6e6e6; margin: 4px 0 14px; }
+.tabs__tab {
+  appearance: none; background: none; border: 0; cursor: pointer; white-space: nowrap;
+  padding: 10px 12px; font: 500 14px/20px var(--font-sans); color: #808080;
+  border-bottom: 2px solid transparent; display: inline-flex; align-items: center; gap: 6px;
+  /* 44px of height on a phone, where this is thumbed rather than clicked. */
+  min-height: 44px;
+}
+.tabs__tab--on { color: #191919; border-bottom-color: var(--brand, #1a7f4b); }
+/* "Two rows of two" only happens if the rows are made: left to wrap on their own the four names
+   fall 2-1-1, because "Faults and repairs" is two-thirds of the width on its own. A grid on a
+   phone makes the two even rows the line above promises. */
+@media (max-width: 480px) {
+  .modal--asset .tabs { display: grid; grid-template-columns: 1fr 1fr; }
+  .modal--asset .tabs__tab { justify-content: center; white-space: normal; text-align: center; }
+}
+.tabs__tab:focus-visible { outline: 2px solid var(--brand, #1a7f4b); outline-offset: -2px; border-radius: 6px; }
+/* The open-fault count. A number, not a dot: condition is never carried by colour alone. */
+.tabs__count {
+  min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: #fdecec;
+  color: #a4261d; font: 600 12px/20px var(--font-sans); text-align: center;
+}
+.tabs__panel { display: grid; gap: 14px; }
+
+/* Dated rows: a machine's commitments, its past work, its repairs. One shape for all three, so a
+   provider reads the same thing the same way on every tab. */
+.timeline { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.timeline__item {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; align-items: start;
+  padding: 10px 12px; border-radius: 10px; background: #f5f5f5;
+}
+.timeline__when { grid-column: 1 / -1; font: 500 12px/18px var(--font-sans); color: #808080; }
+.timeline__what { display: grid; gap: 2px; min-width: 0; }
+.timeline__what strong { font: 500 14px/21px var(--font-sans); color: #191919; }
+/* A commitment nobody has confirmed yet is the one line here that can still evaporate. */
+.timeline__item--hold { background: #fff8e6; border: 1px solid #f0dca8; }
+.timeline__item--downtime { background: #eef1f4; border: 1px solid #dde3e9; }
+
+.asset__fault-text--stacked { display: grid; gap: 2px; }
+.activity > summary { font: 500 14px/20px var(--font-sans); cursor: pointer; padding: 6px 0; }
+
+/* Why each provider did or did not hear about a request (A01). */
+.routing > summary { font: 500 14px/20px var(--font-sans); cursor: pointer; padding: 6px 0; }
+.routing__list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.routing__list li { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.routing__who { display: grid; gap: 1px; min-width: 0; font: 400 14px/20px var(--font-sans); }
+.activity__list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.activity__list li { display: grid; gap: 1px; font: 400 14px/20px var(--font-sans); }
+
+.downtime { display: grid; gap: 10px; }
+.downtime__add > summary { font: 500 14px/20px var(--font-sans); cursor: pointer; padding: 4px 0; }
+
+/* The register's filter bar. Wraps rather than scrolling: a provider on a phone should be able to
+   see every filter without discovering a horizontal scroll nobody signposted. */
+.equipment__filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: end; flex: 1 1 auto; min-width: 0; }
+.equipment__search { flex: 1 1 220px; min-width: 0; margin: 0; }
+.equipment__on { flex: 0 0 auto; margin: 0; }
+.equipment__filters .field__label { font: 500 12px/18px var(--font-sans); }
+.equipment__clear { align-self: end; }
+@media (max-width: 560px) {
+  .equipment__top { flex-direction: column; align-items: stretch; }
+  .equipment__filters > * { flex: 1 1 140px; }
+  .equipment__search { flex: 1 1 100%; }
+}
+
+/* 320px is the narrowest the handover asks for (A16). Two date fields side by side do not fit, and
+   the tab strip scrolls rather than wrapping into an unreadable block. */
+@media (max-width: 420px) {
+  .form-row { grid-template-columns: 1fr; }
+  .timeline__item { grid-template-columns: 1fr; }
+  .shares__list li, .flags__list li { flex-direction: column; align-items: stretch; }
+}
+
+/* ---------------------------------------------------------------------------
+   One request, as a full page (25 Nov 2026): what was asked and who answered first, the request's
+   own details last. Built from the card, pill and button styles already used across the app. */
+.req-hub { display: flex; flex-direction: column; gap: 22px; max-width: 980px; }
+.req-hub__head { display: flex; flex-direction: column; gap: 16px; padding: 24px; background: var(--color-surface);
+  border: 1px solid var(--color-hairline); border-radius: 16px; }
+.req-hub__title { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.req-hub__title > div { flex: 1 1 260px; min-width: 0; }
+.req-hub__title > .pill { flex: none; }
+.req-hub__eyebrow { margin: 0 0 4px; font: 500 13px/20px var(--font-sans); color: #808080; }
+.req-hub__title h1 { margin: 0; font: 600 24px/32px var(--font-sans); color: #191919; overflow-wrap: break-word; }
+.req-hub__meta { margin: 6px 0 0; font: 500 14px/21px var(--font-sans); color: #808080; }
+.req-hub__counts { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.req-hub__counts li { padding: 8px 14px; border-radius: 18px; background: #f5f5f5; font: 500 14px/21px var(--font-sans); color: #373737; }
+.req-hub__counts strong { color: #191919; }
+.req-hub__waiting { margin: 0; font: 500 14px/21px var(--font-sans); color: #808080; }
+.req-hub__next { display: flex; align-items: center; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap;
+  padding: 16px 20px; border-radius: 16px; background: #eff2e0; border: 1px solid #dfe6c4; }
+.req-hub__next p { flex: 1 1 260px; margin: 0; font: 500 15px/22px var(--font-sans); color: #373737; }
+.req-hub__next .button { flex: none; height: 46px; }
+.req-hub__section { display: flex; flex-direction: column; gap: 14px; scroll-margin-top: 80px; }
+.req-hub__section .quotes__heading { margin: 0; }
+.req-hub .offer { scroll-margin-top: 80px; }
+.offer__who { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.offer__who > .pill { flex: none; }
+.req-hub__details { padding: 18px 24px; background: var(--color-surface); border: 1px solid var(--color-hairline); border-radius: 16px; }
+.req-hub__details > summary { cursor: pointer; font: 600 16px/24px var(--font-sans); color: #191919; }
+.req-hub__details[open] > summary { margin-bottom: 14px; }
+.req-hub__manage { display: flex; flex-wrap: wrap; gap: 10px; }
+.req-hub__manage form { display: contents; }
+
+/* Agreeing the day of a farm visit, on both the farmer's and the provider's screens. */
+.visit { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: 14px; background: #fafbf6; border: 1px solid var(--color-hairline); }
+.visit__state { margin: 0; font: 500 14px/21px var(--font-sans); color: #373737; }
+.visit__state--booked { color: var(--color-brand); }
+.visit__ask { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.visit__legend { margin: 0; }
+.visit__form { display: flex; flex-direction: column; gap: 8px; }
+.visit__fields { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.visit__fields > .field { flex: 1 1 150px; min-width: 0; margin: 0; }
+.visit__fields .field__label { font: 500 12px/18px var(--font-sans); }
+.visit__fields > .button, .visit__ask .button { flex: none; height: 50px; }
+@media (max-width: 480px) { .visit__fields > .button { flex: 1 1 100%; } }
 
 /* The phone app's first screen: the two ways in, as big as a thumb. */
 .app-entry { display: flex; flex-direction: column; gap: 14px; margin-top: 8px; }

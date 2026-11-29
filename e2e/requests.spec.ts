@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { confirmChecks, completeApplication } from "./checks";
+import { completeApplication, confirmChecks, pickWork } from "./checks";
 import { testGet, testRun } from "./testdb";
 import fs from "node:fs";
 import path from "node:path";
@@ -51,7 +51,7 @@ type Booking = { service: string; acres: string; unit?: string; district: string
 /** Everything up to the summary, without sending it. */
 async function fillBooking(page: Page, opts: Booking) {
   await page.goto("/farmer/book");
-  await page.getByLabel("What work do you need?").selectOption(opts.service);
+  await pickWork(page, opts.service);
   await page.getByLabel("Land size").fill(opts.acres);
   if (opts.unit) await page.getByLabel("Unit").selectOption(opts.unit);
   await page.getByLabel("Easy access").check();
@@ -133,7 +133,7 @@ test("the booking form refuses incomplete and impossible requests", async ({ pag
   await expect(page.getByText("Choose the land access")).toBeVisible();
   await expect(page.getByText("Choose the land clearance")).toBeVisible();
 
-  await page.getByLabel("What work do you need?").selectOption("ploughing");
+  await pickWork(page, "ploughing");
   await page.getByLabel("Land size").fill("5");
   await page.getByLabel("Moderate access").check();
   await page.getByLabel("Flat").check();
@@ -336,8 +336,8 @@ test("a farmer edits a request nobody has quoted, in the design's two steps", as
   await page.getByRole("button", { name: "Next" }).click();
   await expect(page.getByRole("heading", { name: "Check your request" })).toBeVisible();
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByRole("heading", { name: "Request details" })).toBeVisible();
-  await expect(page.getByRole("dialog", { name: "Request details" }).getByText("9 acres")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "People interested in your request" })).toBeVisible();
+  await expect(page.locator(".req-hub__head")).toContainText("9 acres");
 });
 
 test("a request reaches only the providers covering its district and service", async ({ page }) => {
@@ -358,7 +358,7 @@ test("a bad link is not a dead end", async ({ browser }) => {
 test("the farmer checks a summary before the request is sent, with chiefdom, Dry and planting", async ({ page }) => {
   await signInFarmer(page);
   await page.goto("/farmer/book");
-  await page.getByLabel("What work do you need?").selectOption("planting");
+  await pickWork(page, "planting");
   // Planting asks for the crop, as harvesting does.
   await expect(page.getByLabel("Crop")).toBeVisible();
   await page.getByLabel("Crop").fill("Rice");
@@ -402,18 +402,30 @@ test("the farmer checks a summary before the request is sent, with chiefdom, Dry
   expect(rows).toMatchObject({ service: "planting", crop: "Rice", land_condition: "dry", chiefdom: "Kpaka" });
 });
 
-test("a request opens as a window over My requests, and closing it goes back to the list", async ({ page }) => {
+test("a request opens as its own page, responses first, and Back goes to the list", async ({ page }) => {
   await signInFarmer(page);
   await page.goto("/farmer/requests");
-  await page.locator(".table--requests").getByRole("link", { name: /^SG-/ }).first().click();
-  const window = page.getByRole("dialog", { name: "Request details" });
-  await expect(window).toBeVisible();
-  await expect(window).toContainText("Pujehun");
-  // The list stays behind it.
-  await expect(page.getByRole("heading", { name: "My requests" })).toBeAttached();
-  await page.keyboard.press("Escape");
+  // The list says whether anyone has answered, without opening a request.
+  await expect(page.locator(".table--requests").getByRole("columnheader", { name: "Responses" })).toBeVisible();
+  // One way in: the row has a single link and no arrow, and tapping anywhere on it opens the page.
+  const row = page.locator(".table--requests tbody tr").first();
+  await expect(row.getByRole("link")).toHaveCount(1);
+  // By position, as a finger would: the stretched link sits over the cell, which is the point.
+  const cell = (await row.locator("td").nth(2).boundingBox())!;
+  await page.mouse.click(cell.x + 10, cell.y + cell.height / 2);
+  await expect(page).toHaveURL(/\/farmer\/requests\/[^/?]+$/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // A link to the old details window goes to the request's page instead.
+  const id = page.url().split("/").pop();
+  await page.goto(`/farmer/requests?open=${id}`);
+  await expect(page).toHaveURL(new RegExp(`/farmer/requests/${id}$`));
+  await expect(page.locator(".req-hub__head")).toContainText("Pujehun");
+  await expect(page.getByRole("heading", { name: "People interested in your request" })).toBeVisible();
+  // The request's own answers are there, folded away under the responses.
+  await page.getByText("Request details", { exact: true }).click();
+  await expect(page.locator(".req-hub__details")).toContainText("Land access");
+  await page.getByRole("link", { name: "Back to my requests" }).click();
   await expect(page).toHaveURL(/\/farmer\/requests$/);
-  await expect(window).toHaveCount(0);
 });
 
 test("a form reads the answers back, and nothing is sent until they are confirmed", async ({ browser }) => {
