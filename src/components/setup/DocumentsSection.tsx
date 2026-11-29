@@ -50,6 +50,8 @@ export function DocumentsSection({ docs }: { docs: Doc[] }) {
   const [problem, setProblem] = useState("");
   const [busy, setBusy] = useState(false);
   const [removing, startRemoving] = useTransition();
+  /** Which slot is sending. Both share one action, so without this both said "Uploading…". */
+  const [sending, setSending] = useState("");
 
   async function choose(kind: string, file: File | undefined) {
     setProblem("");
@@ -63,6 +65,7 @@ export function DocumentsSection({ docs }: { docs: Doc[] }) {
       return;
     }
     setBusy(true);
+    setSending(kind);
     try {
       const fd = new FormData();
       fd.set("kind", kind);
@@ -88,6 +91,8 @@ export function DocumentsSection({ docs }: { docs: Doc[] }) {
     });
   }
 
+  // One upload at a time, because both slots call the same action — but only the slot that was
+  // clicked says so. The other is simply unavailable until it finishes.
   const working = busy || uploading;
   const registration = docs.filter((d) => d.kind === "registration");
   const supporting = docs.filter((d) => d.kind !== "registration");
@@ -109,8 +114,8 @@ export function DocumentsSection({ docs }: { docs: Doc[] }) {
           ))}
         </ul>
       ) : null}
-      <label className="button button--ghost doc-upload__pick">
-        {working ? "Uploading…" : held.length ? `Add another ${add}` : `Choose a photo or PDF`}
+      <label className={`button button--ghost doc-upload__pick${working ? " doc-upload__pick--off" : ""}`}>
+        {working && sending === kind ? "Uploading…" : held.length ? `Add another ${add}` : "Choose a photo or PDF"}
         <input type="file" accept="image/*,application/pdf" className="photo-pick__input" disabled={working}
           onChange={(e) => { void choose(kind, e.target.files?.[0]); e.target.value = ""; }} />
       </label>

@@ -1774,6 +1774,8 @@ button.chip:hover:not(:disabled) { background: #ececec; }
 /* A label, not a button. `.button` is `display: block`, and a button centres its own text while
    a label does not — which is why this one sat in its top left corner. */
 .doc-upload__pick { position: relative; display: flex; align-items: center; justify-content: center; text-align: center; cursor: pointer; }
+/* While one slot is sending, neither takes a file: they share the one action. */
+.doc-upload__pick--off { opacity: 0.55; cursor: default; }
 /* One document slot: what it is for, what is in it, and the button that adds to it. */
 .doc-slot { display: grid; gap: 8px; }
 .doc-slot + .doc-slot { margin-top: 4px; padding-top: 16px; border-top: 1px solid var(--color-hairline); }
