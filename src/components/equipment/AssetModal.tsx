@@ -168,7 +168,9 @@ export function AssetModal({ asset, services, availability, serialStates, submis
             <div className="field">
               <label className="field__label" htmlFor="a-family">What machine is it?</label>
               <div className="field__box">
-                <select id="a-family" className="field__input" value={family}
+                {/* Named so the "check first" panel reads it back. The server takes the kind and
+                    the variant from the hidden fields below and ignores these two. */}
+                <select id="a-family" name="machineFamily" className="field__input" value={family}
                   onChange={(ev) => { setFamily(ev.target.value); setKind(""); setVariant(""); }}>
                   <option value="">Select a machine</option>
                   {MACHINE_FAMILIES.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
@@ -184,7 +186,7 @@ export function AssetModal({ asset, services, availability, serialStates, submis
                   {family === "implement" ? "Which implement is it?" : "Which type?"}
                 </label>
                 <div className="field__box">
-                  <select id="a-type" className="field__input" value={typeValue}
+                  <select id="a-type" name="machineType" className="field__input" value={typeValue}
                     onChange={(ev) => {
                       const [k, ...rest] = ev.target.value.split("|");
                       setKind(k);

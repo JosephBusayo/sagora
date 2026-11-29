@@ -282,12 +282,28 @@ ok("an approved machine is not disturbed by an ordinary edit", await (async () =
 
 console.log("\nKarim's list is sizes of machines the register already knew");
 const cat = await import("../src/lib/catalogue");
-ok("a plough comes in three sizes", cat.variantsFor("plough").length === 3);
-ok("2, 3 and 4 disc", cat.variantsFor("plough").join(", ") === "2-disc plough, 3-disc plough, 4-disc plough");
-ok("a harrow comes in two", cat.variantsFor("harrow").join(", ") === "14-disc harrow, 16-disc harrow");
+ok("Karim's plough sizes are kept word for word", ["2-disc plough", "3-disc plough", "4-disc plough"]
+  .every((v) => cat.variantsFor("plough").includes(v)));
+ok("with the mouldboard plough beside them", cat.variantsFor("plough").includes("Mouldboard plough"));
+ok("his disc harrows are kept too", ["14-disc harrow", "16-disc harrow"]
+  .every((v) => cat.variantsFor("harrow").includes(v)));
 ok("a trailer in four weights", cat.variantsFor("trailer").length === 4);
 ok("the blade is a levelling blade, front or rear", cat.variantsFor("leveller").includes("Front blade"));
-ok("a tractor has no sizes of its own", cat.variantsFor("tractor").length === 0);
+
+console.log("\nA machine is asked for first, then which type of it (Karim, 29 Nov 2026)");
+ok("a tractor is told apart by its drive", cat.variantsFor("tractor").includes("Four-wheel drive (4WD)"));
+ok("a combine harvester is a type of harvester, not a thing of its own",
+  cat.typesFor("harvester").some((t) => t.kind === "combine" && /combine harvester/i.test(t.label)));
+ok("and so is a reaper", cat.typesFor("harvester").some((t) => t.kind === "reaper"));
+ok("the kind underneath is what is stored, so the service rules are untouched",
+  cat.typesFor("harvester").every((t) => ["combine", "reaper", "harvester"].includes(t.kind)));
+ok("a machine with an engine is never offered as an implement",
+  !cat.typesFor("implement").some((t) => cat.isPowerUnit(t.kind)));
+ok("nor is a reaper, which the harvester family already claims",
+  !cat.typesFor("implement").some((t) => t.kind === "reaper"));
+ok("a plough is still registrable in its own right", cat.typesFor("implement").some((t) => t.kind === "plough"));
+ok("editing a machine opens on the family it belongs to", cat.familyOf("combine") === "harvester");
+ok("including one registered before any of this existed", cat.familyOf("machine") === "other");
 
 console.log("\nWhat a machine can be fitted with depends on what it is");
 ok("a tractor takes implements", cat.attachmentKindsFor("tractor").includes("plough"));
@@ -295,6 +311,14 @@ ok("grouped, so the live services come first",
   cat.attachmentGroupsFor("tractor")[0]?.label === "For the work Sagora sells today");
 ok("a combine takes nothing: it is the whole machine", cat.attachmentKindsFor("combine").length === 0);
 ok("nor does a plough, which is itself an implement", cat.attachmentKindsFor("plough").length === 0);
+// The point of the change: the list follows the machine, not Sagora's price list.
+ok("a tractor takes a boom sprayer", cat.attachmentKindsFor("tractor").includes("sprayer"));
+ok("a power tiller does not", !cat.attachmentKindsFor("power_tiller").includes("sprayer"));
+ok("nor a disc harrow", !cat.attachmentKindsFor("power_tiller").includes("harrow"));
+ok("but it does take cage wheels, which a rice field needs",
+  cat.attachmentKindsFor("power_tiller").includes("puddler"));
+ok("and an inter-row weeder", cat.attachmentKindsFor("power_tiller").includes("weeder"));
+ok("both take a plough", ["tractor", "power_tiller"].every((m) => cat.attachmentKindsFor(m).includes("plough")));
 
 console.log("\nBoth are checked when a machine is saved, not merely offered");
 const sized = await approved({
