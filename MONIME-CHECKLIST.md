@@ -4,9 +4,21 @@ Five things are missing, and every one of them is a value to paste into `.env.lo
 Vercel's environment variables for the deployed site). No code changes are waiting on any of this —
 the software is built and switched off, and each setting switches a piece of it on.
 
-Order matters: 1 and 2 can be done in any order, 3 needs 1, 4 needs 2 and 3, 5 is independent.
+Order matters: 1 and 2 can be done in any order, 3 needs 1, 4 needs 2 and 3, 5 is independent. See
+the note below first — it moves most of this off the pre-launch list.
 
 ---
+
+> **Karim, 29 November 2026: Sagora pays providers by hand for now.**
+>
+> Nothing has to be undone — automatic payouts have always been switched off, so paying by hand
+> *is* what the software does today. What changes is the order. Steps 2 and 3 are no longer
+> needed before launch; they are what switching automation on later will take. Step 1 still
+> matters, because it is about where farmers money lands coming in, not how it goes out — but
+> read the question added to it before creating the account. Everything already built stays: the
+> payout code is inert until MONIME_PAYOUTS=on, and the network recorded against a payout
+> destination is still worth having, because whoever sends the money by hand needs to know which
+> network the number is on.
 
 ## 1. The segregated funds account → `MONIME_FUNDS_ACCOUNT_ID`
 
@@ -14,6 +26,19 @@ Order matters: 1 and 2 can be done in any order, 3 needs 1, 4 needs 2 and 3, 5 i
 Sagora's own income. A Financial Account is Monime's own way of keeping a balance apart. Once this
 is set, every checkout Sagora opens collects into that account instead, and payouts are sent out of
 it, so "money being held for jobs" is a number you can actually look at.
+
+**One question to ask before you create it.** Sagora now pays providers by hand, which means
+somebody has to be able to take money *out* of this account — by transfer from the Monime
+dashboard, or by moving it back to the main balance first. A Financial Account that can only be
+paid into would separate the money and then trap it, which is worse than not separating it. So:
+
+> We intend to collect customer payments into a separate Financial Account and pay our providers
+> manually for now. Can we transfer out of that account from the dashboard, or sweep it to our
+> main balance? If not, what is the supported way to pay out of it by hand?
+
+If the answer is no, leave `MONIME_FUNDS_ACCOUNT_ID` unset: everything collects into the main
+account exactly as it does today, and the segregation can wait for the automated payouts that
+would empty the account on their own.
 
 **In the Monime dashboard**
 
@@ -39,7 +64,7 @@ staff payments screen — it counts only money that went through Monime, so it s
 
 ---
 
-## 2. The provider codes → `MONIME_PAYOUT_PROVIDERS`
+## 2. The provider codes — *not needed until payouts are automated* → `MONIME_PAYOUT_PROVIDERS`
 
 **What it is for.** To send money, Monime needs a code for the receiving bank or network —
 `slb001` and the like. Sagora stores the bank name a provider typed and, since migration 039, which
@@ -74,7 +99,7 @@ Two rules about the keys:
 
 ---
 
-## 3. One capped live payout → proves it before `MONIME_PAYOUTS=on`
+## 3. One capped live payout — *not needed until payouts are automated* → proves it before `MONIME_PAYOUTS=on`
 
 **Why.** Monime refuses test mode on checkout outright ("Test mode is not supported for this
 endpoint"). Whether it accepts a test payout is undocumented. So the only honest proof is a small
