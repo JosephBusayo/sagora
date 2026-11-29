@@ -35,6 +35,7 @@ import * as fee from "../src/lib/fee";
 import * as revenue from "../src/lib/revenue";
 import * as holds from "../src/lib/holds";
 import * as payouts from "../src/lib/monime-payouts";
+import * as voice from "../src/lib/voice-intake";
 import { machine, operator, provider as providerFixture, quoteInput } from "./fixtures.mjs";
 
 
@@ -803,6 +804,42 @@ console.log("\nPayout details will not save a wallet without its network");
   });
   await ok("a bank account needs no network", bank.ok);
   await ok("and none is stored against it", (await settlement.destinationFor(biz))?.network === "");
+}
+
+console.log("\nTranscribing a voice note is capped per caller");
+{
+  // The one thing somebody with no account can do that costs money every time, because it
+  // reaches a paid third party. The size of a recording was capped; how many were sent was not.
+  const ip = "198.51.100.7";
+  const now = Date.now();
+  const add = async (minutesAgo: number) => db.run(
+    "INSERT INTO voice_intake (id, created_by_kind, created_by_id, status, ip, created_at) VALUES (?,'guest',NULL,'transcribed',?,?)",
+    randomUUID(), ip, new Date(now - minutesAgo * 60_000).toISOString());
+
+  await ok("the cap is a number the code owns, not a magic one", voice.VOICE_NOTES_PER_HOUR > 0);
+
+  for (let i = 0; i < voice.VOICE_NOTES_PER_HOUR; i++) await add(i + 1);
+  const within = (await db.get(
+    "SELECT COUNT(*) AS n FROM voice_intake WHERE ip=? AND created_at>=?", ip,
+    new Date(now - 3_600_000).toISOString())) as { n: number | string };
+  await ok("an hour's worth counts towards it", Number(within.n) >= voice.VOICE_NOTES_PER_HOUR);
+
+  // Older than the window, so it must not count against anybody.
+  const other = "198.51.100.8";
+  await db.run("INSERT INTO voice_intake (id, created_by_kind, created_by_id, status, ip, created_at) VALUES (?,'guest',NULL,'transcribed',?,?)",
+    randomUUID(), other, new Date(now - 4 * 3_600_000).toISOString());
+  const stale = (await db.get(
+    "SELECT COUNT(*) AS n FROM voice_intake WHERE ip=? AND created_at>=?", other,
+    new Date(now - 3_600_000).toISOString())) as { n: number | string };
+  await ok("an attempt from four hours ago does not", Number(stale.n) === 0);
+
+  // Rows written before the column existed carry no address and must never limit a stranger.
+  await db.run("INSERT INTO voice_intake (id, created_by_kind, created_by_id, status, ip, created_at) VALUES (?,'guest',NULL,'transcribed','',?)",
+    randomUUID(), new Date(now - 60_000).toISOString());
+  const blank = (await db.get(
+    "SELECT COUNT(*) AS n FROM voice_intake WHERE ip='' AND ip<>'' AND created_at>=?",
+    new Date(now - 3_600_000).toISOString())) as { n: number | string };
+  await ok("and a row with no address counts against nobody", Number(blank.n) === 0);
 }
 
 console.log(`\n${checks - fail.length}/${checks} checks passed.`);

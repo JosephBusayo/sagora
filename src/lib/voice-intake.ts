@@ -2,6 +2,7 @@ import "server-only";
 import { randomUUID } from "node:crypto";
 import { db } from "./db";
 import { GeminiTimeout, geminiConfigured, transcribeAndExtract, type ExtractedFields } from "./gemini";
+import { clientAddress } from "./guest";
 
 /** The largest voice note accepted, as base64 text — about 2MB of actual audio, plenty for 90s of webm/opus. */
 const AUDIO_MAX_CHARS = 2_800_000;
@@ -29,21 +30,43 @@ export type VoiceOutcome = { ok: true; transcript: string; extracted: ExtractedF
  * creates a request itself — callers pre-fill BookForm/AssistedForm/PrivateJobForm with the
  * result, and the farmer (or staff, or provider) reviews and submits exactly as they do today.
  */
+export const VOICE_NOTES_PER_HOUR = 12;
+
 export async function processVoiceNote(
   audio: { mime: string; data: string },
   by: { kind: "farmer" | "guest" | "staff" | "provider"; id: string | null },
 ): Promise<VoiceOutcome> {
   const now = new Date().toISOString();
+
+  /**
+   * How many this caller has already sent in the last hour.
+   *
+   * Transcribing is the one thing somebody with no account can do that costs Sagora money every
+   * time: it reaches a paid third party. The size of a recording was capped and the number was
+   * not, so one caller could run the bill up on their own. Counted per address, the same way a
+   * guest's wrong tracking-code tries are (lib/guest.ts), and generous enough that a farmer
+   * re-recording because the first try was noisy never meets it.
+   */
+  const ip = await clientAddress();
+  const since = new Date(Date.now() - 3_600_000).toISOString();
+  const sent = Number(((await db.get(
+    "SELECT COUNT(*) AS n FROM voice_intake WHERE ip=? AND ip<>'' AND created_at>=?", ip, since,
+  )) as { n: number | string } | undefined)?.n ?? 0);
+  if (sent >= VOICE_NOTES_PER_HOUR) {
+    return { ok: false, reason: "That is a lot of recordings in one hour. Please fill in the form instead, or try again later." };
+  }
+
   try {
     const { transcript, extracted } = await transcribeAndExtract(audio.data, audio.mime);
-    await log(`INSERT INTO voice_intake (id, created_by_kind, created_by_id, transcript, extracted_json, status, created_at) VALUES (?,?,?,?,?,'transcribed',?)`,
-      [randomUUID(), by.kind, by.id, transcript, JSON.stringify(extracted), now]);
+    await log(`INSERT INTO voice_intake (id, created_by_kind, created_by_id, transcript, extracted_json, status, ip, created_at) VALUES (?,?,?,?,?,'transcribed',?,?)`,
+      [randomUUID(), by.kind, by.id, transcript, JSON.stringify(extracted), ip, now]);
     return { ok: true, transcript, extracted };
   } catch (err) {
     const message = String(err instanceof Error ? err.message : err).slice(0, 300);
     console.error("voice intake failed:", message);
-    await log(`INSERT INTO voice_intake (id, created_by_kind, created_by_id, status, error, created_at) VALUES (?,?,?,'failed',?,?)`,
-      [randomUUID(), by.kind, by.id, message, now]);
+    // A failed attempt counts too: a caller cannot send rubbish for free.
+    await log(`INSERT INTO voice_intake (id, created_by_kind, created_by_id, status, error, ip, created_at) VALUES (?,?,?,'failed',?,?,?)`,
+      [randomUUID(), by.kind, by.id, message, ip, now]);
     return {
       ok: false,
       reason: err instanceof GeminiTimeout

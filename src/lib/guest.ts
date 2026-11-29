@@ -51,7 +51,8 @@ export async function issueTrackingCode(requestId: string, by: string): Promise<
   throw new Error("Could not make a tracking code");
 }
 
-async function clientAddress(): Promise<string> {
+/** Who is asking, as far as the proxy will say. Shared with anything that has to rate-limit. */
+export async function clientAddress(): Promise<string> {
   const h = await headers();
   return (h.get("x-forwarded-for") ?? "").split(",")[0].trim() || h.get("x-real-ip") || "unknown";
 }
