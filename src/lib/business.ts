@@ -51,11 +51,22 @@ export const SERVICES: readonly { id: string; label: string }[] =
 export const districtLabel = (d: string) => (d.startsWith("Western Area") ? d : `${d} District`);
 
 /** UC02: who the provider is in law, which decides the papers Sagora asks for. */
+/**
+ * What a provider can be. Two answers, not three (Joseph, 29 November 2026): somebody trading
+ * as themselves, or a business on a register somewhere.
+ *
+ * The cooperative is kept here, retired, for one reason only — a business that chose it before
+ * today should still read as what it said it was on the reviewer's screen rather than going
+ * blank. It is not offered, and `offeredBusinessTypes` is what the form and the server both use.
+ */
 export const BUSINESS_TYPES = [
   { id: "individual", label: "Individual owner" },
-  { id: "cooperative", label: "Cooperative or farmer group" },
-  { id: "company", label: "Registered company" },
+  { id: "company", label: "Registered business" },
+  { id: "cooperative", label: "Cooperative or farmer group", retired: true },
 ] as const;
+
+/** The ones a provider may actually choose. */
+export const offeredBusinessTypes = () => BUSINESS_TYPES.filter((t) => !("retired" in t && t.retired));
 
 /** How the provider prices work. The quote itself is still a total; this tells farmers and reviewers how it is worked out. */
 export const PRICING_BASES = [

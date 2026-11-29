@@ -3,7 +3,7 @@ import { PendingButton } from "@/components/app/PendingButton";
 import type { Metadata } from "next";
 import Image from "next/image";
 import { redirect } from "next/navigation";
-import { BUSINESS_TYPES, DISTRICTS, OPERATING_DISTRICTS, PRICING_BASES, SERVICES, ensureBusiness, getBusinessForUser, optionLabel, type BusinessStatus } from "@/lib/business";
+import { BUSINESS_TYPES, DISTRICTS, OPERATING_DISTRICTS, PRICING_BASES, SERVICES, ensureBusiness, getBusinessForUser, offeredBusinessTypes, optionLabel, type BusinessStatus } from "@/lib/business";
 import { documentKindLabel, listDocuments } from "@/lib/business-documents";
 import { DocumentsSection } from "@/components/setup/DocumentsSection";
 import { requireProvider } from "@/lib/session";
@@ -92,7 +92,7 @@ export default async function Page() {
               const r = readiness.find((y) => y.service === x.id);
               return { id: x.id, label: x.label, ready: r?.ready ?? false, summary: r?.summary ?? x.label };
             })}
-            businessTypes={BUSINESS_TYPES}
+            businessTypes={offeredBusinessTypes().map((t) => ({ id: t.id, label: t.label }))}
             pricingBases={PRICING_BASES}
             machineCount={assets.length}
             documents={

@@ -121,7 +121,7 @@ export function SetupForm({
         {/* First, because it decides what the rest of the application has to show. */}
         <Choice name="businessType" label="What kind of business is this?" options={businessTypes}
           value={val("businessType")} error={e.businessType}
-          hint="A registered company, a cooperative or an individual owner. Sagora asks for different supporting papers depending on which, and shows farmers who they are dealing with." />
+          hint="Whether you trade as yourself or as a business that is registered somewhere. It tells farmers who they are dealing with, and it is on the agreement they accept." />
 
         <Field name="name" label="Business name" placeholder="Enter your business name" autoComplete="organization" defaultValue={val("name")} error={e.name} />
         <Field name="phone" label="Business phone number" type="tel" inputMode="tel" prefix="+232" placeholder="00 000 000" autoComplete="tel-national" defaultValue={val("phone").replace(/^\+232/, "")} error={e.phone} />

@@ -161,13 +161,17 @@ function Capture({ onReady, onSending, notice }: { onReady: (dataUrl: string) =>
   );
 }
 
-export function VoiceIntake({ services, districts, direct, submissionKey, guest, cancelHref, draftKey }: {
+export function VoiceIntake({ services, districts, initial, direct, submissionKey, guest, cancelHref, draftKey, embedded = false }: {
   services: readonly Option[]; districts: readonly string[];
+  /** Starting answers where the farmer is booking again. What the voice note hears goes on top. */
+  initial?: Record<string, string>;
   direct?: { id: string; name: string };
   submissionKey: string;
   guest: boolean;
   cancelHref: string;
   draftKey?: string;
+  /** Already inside a window of its own, so the review form is not boxed a second time. */
+  embedded?: boolean;
 }) {
   const [state, action] = useActionState<VoiceState, FormData>(transcribeVoiceNoteAction, {});
   const [hideReview, setHideReview] = useState(false);
@@ -221,8 +225,8 @@ export function VoiceIntake({ services, districts, direct, submissionKey, guest,
             ) : (
               <p className="voice-review__note">Check the details below, then send.</p>
             )}
-            <div className="modal modal--book guest__panel voice-review__form">
-              <BookForm services={services} districts={districts} initial={state.initial} direct={direct} submissionKey={submissionKey} guest={guest} cancelHref={cancelHref} draftKey={draftKey} />
+            <div className={embedded ? "voice-review__form" : "modal modal--book guest__panel voice-review__form"}>
+              <BookForm services={services} districts={districts} initial={{ ...initial, ...state.initial }} direct={direct} submissionKey={submissionKey} guest={guest} cancelHref={cancelHref} draftKey={draftKey} />
             </div>
           </>
         )}

@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { BUSINESS_TYPES, DISTRICTS, PRICING_BASES, SERVICES, getBusinessForUser, isOperatingDistrict, saveBusiness } from "@/lib/business";
+import { DISTRICTS, PRICING_BASES, SERVICES, getBusinessForUser, isOperatingDistrict, offeredBusinessTypes, saveBusiness } from "@/lib/business";
 import { addDocument, listDocuments, missingDocuments, removeDocument } from "@/lib/business-documents";
 import { listAssets } from "@/lib/equipment";
 import { offerableServices } from "@/lib/pairing";
@@ -32,7 +32,7 @@ const submitSchema = z.object({
   operatingDistricts: z.array(z.string()).min(1, "Choose at least one district you work in"),
   services: z.array(z.string()).min(1, "Choose at least one service"),
   description: z.string().max(500, "Use 500 characters or fewer"),
-  businessType: z.string().refine((v) => BUSINESS_TYPES.some((t) => t.id === v), "Choose what kind of business this is"),
+  businessType: z.string().refine((v) => offeredBusinessTypes().some((t) => t.id === v), "Choose what kind of business this is"),
   authorisedName: z.string().min(2, "Name the person who can offer and allocate your equipment").max(100, "Use 100 characters or fewer"),
   authorisedRole: z.string().min(2, "Say what their role is").max(100, "Use 100 characters or fewer"),
   pricingBasis: z.string().refine((v) => PRICING_BASES.some((p) => p.id === v), "Choose how you price work"),
@@ -125,7 +125,7 @@ export async function saveSetup(_prev: FormState, fd: FormData): Promise<FormSta
       operatingDistricts: raw.operatingDistricts.filter(isOperatingDistrict),
       services: raw.services,
       description: raw.description,
-      businessType: BUSINESS_TYPES.some((t) => t.id === raw.businessType) ? raw.businessType : "",
+      businessType: offeredBusinessTypes().some((t) => t.id === raw.businessType) ? raw.businessType : "",
       authorisedName: raw.authorisedName.slice(0, 100),
       authorisedRole: raw.authorisedRole.slice(0, 100),
       pricingBasis: PRICING_BASES.some((p) => p.id === raw.pricingBasis) ? raw.pricingBasis : "",

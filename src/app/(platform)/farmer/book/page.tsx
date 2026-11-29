@@ -5,13 +5,17 @@ import { OPERATING_DISTRICTS, SERVICES, getApprovedBusiness } from "@/lib/busine
 import { requireFarmer } from "@/lib/session";
 import { Shell } from "@/components/app/Shell";
 import { FarmerHome } from "@/components/app/FarmerHome";
-import { BookForm } from "@/components/requests/BookForm";
+import { RequestEntry } from "@/components/requests/RequestEntry";
+import { voiceIntakeConfigured } from "@/lib/voice-intake";
 import { getById, listForFarmer } from "@/lib/requests";
 import { unreadCount } from "@/lib/notifications";
 import { asTyped } from "@/lib/land-size";
 
 export const metadata: Metadata = { title: "Book a service" };
 export const dynamic = "force-dynamic";
+/** The voice note is transcribed by a server action posted to this route; Gemini takes up to 45
+ * seconds, so this caps the request a little above that rather than letting a stalled call run on. */
+export const maxDuration = 60;
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ service?: string; again?: string; provider?: string }> }) {
   const farmer = await requireFarmer();
@@ -36,10 +40,25 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ s
       unread={await unreadCount(farmer)}
     >
       <FarmerHome name={farmer.name} requests={(await listForFarmer(farmer.id)).slice(0, 3)} />
-      {/* Rendered by the server over Home, so it opens with JavaScript off. The voice note is on
-          "Make a quick request" (/request), the screen the designer drew; this modal is the form. */}
+      {/* Rendered by the server over Home, so it opens with JavaScript off.
+          Both ways in, as a farmer without an account already had (Joseph, 29 Nov 2026): say it
+          in a voice note, or fill the form. The account is the only difference — a signed-in
+          farmer is not asked for their name and number, and the request lands with their others
+          instead of behind a tracking code. Embedded, so the choice sits inside this window
+          rather than opening a second one inside it. */}
       <ModalShell closeHref="/farmer/home" label="Book a service" className="modal--book">
-        <BookForm services={SERVICES} districts={OPERATING_DISTRICTS} service={previous?.service ?? service} initial={previous} direct={direct} submissionKey={randomUUID()} />
+        <RequestEntry
+          services={SERVICES}
+          districts={OPERATING_DISTRICTS}
+          service={previous?.service ?? service}
+          initial={previous}
+          direct={direct}
+          submissionKey={randomUUID()}
+          guest={false}
+          cancelHref="/farmer/home"
+          voiceEnabled={voiceIntakeConfigured()}
+          embedded
+        />
       </ModalShell>
     </Shell>
   );
