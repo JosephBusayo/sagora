@@ -15,11 +15,11 @@ import { RESPONSE_HOURS, agreementFor, endDateOf, expiresAt, isExpired, listForR
 import { serviceFeeOn } from "@/lib/fee";
 import { db } from "@/lib/db";
 import { acceptQuoteAction, declineQuoteAction } from "@/app/(platform)/farmer/requests/accept-actions";
-import { cancelRequest } from "@/app/(platform)/farmer/book/actions";
+import { cancelBookingAction, cancelRequest } from "@/app/(platform)/farmer/book/actions";
 import { confirmDeliveryAction, raiseConcernAction } from "@/app/(platform)/farmer/requests/job-actions";
 import { JOB_STATUS_LABEL, jobForRequest, type JobStatus } from "@/lib/jobs";
 import { bookingFor, depositOutstanding, methodLabel, paymentsFor } from "@/lib/payments";
-import { releasesFor } from "@/lib/settlement";
+import { CANCELLABLE_JOB, cancellationTerms, releasesFor } from "@/lib/settlement";
 import { Icon } from "@/components/app/Icon";
 import { landSize } from "@/lib/land-size";
 import { monimeTestMode } from "@/lib/monime";
@@ -185,6 +185,9 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
   const visitsOpen = inspections.filter((i) => i.status === "required" || i.status === "scheduled");
   const liveQuotes = quoting.filter((q) => q.status === "sent" && !isExpired(q));
   const open = request.status === "awaiting_quotes" || request.status === "quotes_sent";
+  // Booked but not started: the farmer can still cancel, and gets back what they paid less the fee.
+  const bookingCancellable = request.status === "in_progress" && (!job || (CANCELLABLE_JOB as readonly string[]).includes(job.status));
+  const cancelTerms = bookingCancellable ? await cancellationTerms(id) : null;
 
   // The one thing the farmer should do now, worked out from the records, in the order it matters.
   const visitAsk = inspections.find((i) => i.status === "required" && i.proposedSide !== "farmer");
@@ -617,6 +620,18 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
       <Link href={links.close} className="button button--soft button--inline">Back to my requests</Link>
       {request.status === "awaiting_quotes" ? <Link href={links.edit} className="button button--soft button--inline">Edit request</Link> : null}
       {request.status === "completed" && links.again ? <Link href={links.again} className="button button--inline">Book again</Link> : null}
+      {cancelTerms ? (
+        <form action={cancelBookingAction}>
+          <input type="hidden" name="id" value={request.id} />
+          <PendingButton confirm="Cancel this booking?"
+            confirmBody={cancelTerms.heldMinor > 0
+              ? `You get back ${formatAmount(cancelTerms.refundMinor)} of the ${formatAmount(cancelTerms.heldMinor)} you paid. Sagora keeps its ${formatAmount(cancelTerms.keptMinor)} service fee. The provider is told and their dates are released. This cannot be undone.`
+              : "The provider is told and their dates are released. This cannot be undone."}
+            confirmAction="Cancel booking" className="button button--soft button--inline">Cancel booking</PendingButton>
+        </form>
+      ) : request.status === "in_progress" ? (
+        <p className="field__helper">The work has started, so cancelling now goes through Sagora. Contact us and we will sort it out.</p>
+      ) : null}
       {open ? (
         <form action={cancelRequest}>
           <input type="hidden" name="id" value={request.id} />

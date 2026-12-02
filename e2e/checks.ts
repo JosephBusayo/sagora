@@ -43,6 +43,25 @@ export async function completeApplication(page: Page): Promise<void> {
   await page.getByLabel("What your price includes").fill("Operator and fuel");
   await page.getByLabel("Deposit you ask for").fill("No deposit");
   await page.getByLabel("If the work is cancelled").fill("Full refund up to 2 days before");
+  await addPayoutAccount(page);
+}
+
+/**
+ * The account Sagora pays into, asked for before an application can be sent. Saved on its own
+ * form in a window over the setup page; a bank account, so no code is texted. Does nothing when
+ * one is already saved.
+ */
+export async function addPayoutAccount(page: Page): Promise<void> {
+  const section = page.locator("#payout");
+  if (await section.getByRole("link", { name: "Change" }).count()) return;
+  await section.getByRole("link", { name: "Add payout account" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByText("Bank account", { exact: true }).click();
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await dialog.getByLabel("Bank name").selectOption("Rokel Commercial Bank");
+  await dialog.getByLabel("Account number").fill("0012345678");
+  await dialog.getByRole("button", { name: "Save payout account" }).click();
+  await page.getByText("Payout account saved.").waitFor();
 }
 
 /**

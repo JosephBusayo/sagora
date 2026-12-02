@@ -5,6 +5,7 @@ import { audit } from "./business";
 import { account, balance, post, reverse } from "./ledger";
 import { agreementFor } from "./quotes";
 import { jobForRequest } from "./jobs";
+import { OWNED_BY } from "./requests";
 import { bookingFor } from "./payments";
 import { fundsAccount, getFinancialAccount, monimeConfigured } from "./monime";
 import { formatAmount } from "./money";
@@ -340,7 +341,10 @@ export async function approveRelease(approverId: string, id: string): Promise<Ou
         : await post(
             [
               { account: account.funds(release.requestId), amountMinor: -release.grossMinor, memo: "Approved for refund" },
-              { account: account.refundable(release.requestId), amountMinor: release.grossMinor, memo: release.reason },
+              // A farmer who cancels after paying gets back what they paid less Sagora's service
+              // fee (Joseph, 2 Dec 2026), so a cancellation refund carries the fee Sagora keeps.
+              ...(release.feeMinor > 0 ? [{ account: account.fee, amountMinor: release.feeMinor, memo: "Service fee kept on cancellation" }] : []),
+              { account: account.refundable(release.requestId), amountMinor: release.netMinor, memo: release.reason },
             ],
             { type: "release", id },
             null,
@@ -367,9 +371,12 @@ export async function reviseAmount(actorId: string, id: string, amountMinor: num
   if (!Number.isSafeInteger(amountMinor) || amountMinor <= 0) return { ok: false, reason: "Enter an amount." };
 
   // A revised payout is still a slice of the same agreement, so the fee keeps the same proportion
-  // the farmer actually paid. A refund carries no fee.
+  // the farmer actually paid. A refund's amount is what the farmer gets back; a cancellation
+  // refund keeps the fee Sagora holds back on top of it, and any other refund carries none.
   const agreement = release.kind === "payout" ? await agreementFor(release.requestId) : null;
-  const fee = agreement ? splitHeld(amountMinor, agreement).feeMinor : 0;
+  const kept = release.kind === "refund" ? release.feeMinor : 0;
+  const fee = agreement ? splitHeld(amountMinor, agreement).feeMinor : kept;
+  const gross = release.kind === "refund" ? amountMinor + kept : amountMinor;
   await db.tx(async (t) => {
     // An approved release already posted what it owes; undo that posting before the amount moves.
     if (release.status === "approved") {
@@ -377,7 +384,7 @@ export async function reviseAmount(actorId: string, id: string, amountMinor: num
       if (row.owed_txn) await reverse(row.owed_txn, "Amount changed, approval withdrawn", t);
     }
     await t.run(`UPDATE release SET gross_minor=?, fee_minor=?, net_minor=?, status='prepared',
-         approved_by=NULL, approved_at=NULL, owed_txn=NULL WHERE id=?`, amountMinor, fee, amountMinor - fee, id);
+         approved_by=NULL, approved_at=NULL, owed_txn=NULL WHERE id=?`, gross, fee, gross - fee, id);
   });
   await audit(actorId, `${release.kind}.revised`, release.requestId, String(amountMinor));
   return { ok: true };
@@ -819,6 +826,64 @@ export async function resolveDispute(staffId: string, requestId: string, outcome
   }
   await audit(staffId, `dispute.${outcome}`, requestId, note);
   return { ok: true };
+}
+
+/* ------------------------------------------------- a farmer cancelling a booking */
+
+/** Job states in which the work has not started, so a farmer may still cancel it themselves. */
+export const CANCELLABLE_JOB = ["unscheduled", "scheduled"] as const;
+
+/**
+ * What a farmer gets back if they cancel now, from what Sagora holds for the job.
+ *
+ * Joseph, 2 Dec 2026: a farmer who has paid can cancel and have their money back, but Sagora keeps
+ * the service fee it added. The fee is the same share of what was paid as it is of the total, the
+ * split a payout would use, so a farmer who paid half gets back half the provider's price.
+ */
+export async function cancellationTerms(requestId: string): Promise<{ heldMinor: number; refundMinor: number; keptMinor: number }> {
+  const held = await balance(account.funds(requestId));
+  const agreement = await agreementFor(requestId);
+  const split = agreement ? splitHeld(held, agreement) : { grossMinor: held, feeMinor: 0, netMinor: held };
+  return { heldMinor: held, refundMinor: split.netMinor, keptMinor: split.feeMinor };
+}
+
+/**
+ * The farmer cancels a booked request before the work has started.
+ *
+ * The job and the request close at once, which frees the provider's machines and dates. Whatever
+ * was paid becomes a refund prepared for Sagora to approve and send, like every other refund: two
+ * people, and the transfer reference recorded. Once work has started it is no longer the farmer's
+ * call alone, and the request page says to contact Sagora instead.
+ */
+export async function cancelBooking(actor: string, requestId: string): Promise<Outcome<{ refundMinor: number; keptMinor: number }>> {
+  const req = await db.get(`SELECT status FROM service_request WHERE id=? AND ${OWNED_BY()}`, requestId, actor, actor) as { status: string } | undefined;
+  if (!req) return { ok: false, reason: "That request was not found." };
+  if (req.status !== "in_progress") return { ok: false, reason: "This booking can no longer be cancelled here." };
+  const job = await jobForRequest(requestId);
+  if (job && !(CANCELLABLE_JOB as readonly string[]).includes(job.status)) {
+    return { ok: false, reason: "The work has already started, so this has to go through Sagora. Contact us and we will sort it out." };
+  }
+
+  const terms = await cancellationTerms(requestId);
+  const farmer = await db.get(`SELECT COALESCE(u.name, r.contact_name) AS name, COALESCE(u.email, NULLIF(r.contact_email, ''), r.contact_phone) AS email
+       FROM service_request r LEFT JOIN "user" u ON u.id = r.farmer_id WHERE r.id=?`, requestId) as { name: string; email: string } | undefined;
+  const now = new Date().toISOString();
+  try {
+    await db.tx(async (t) => {
+      const res = await t.run("UPDATE service_request SET status='cancelled', updated_at=? WHERE id=? AND status='in_progress'", now, requestId);
+      if (res.changes === 0) throw new Error("request changed under us");
+      if (job) await t.run("UPDATE job SET status='cancelled', updated_at=? WHERE id=?", now, job.id);
+      if (terms.heldMinor > 0) {
+        await t.run(`INSERT INTO release (id, kind, request_id, beneficiary, beneficiary_label, gross_minor, fee_minor, net_minor, reason, prepared_by, prepared_at)
+           VALUES (?,'refund',?,?,?,?,?,?,?,?,?)`, randomUUID(), requestId, farmer?.email ?? "", farmer?.name ?? "Farmer",
+          terms.heldMinor, terms.keptMinor, terms.refundMinor, "Farmer cancelled before work started. Sagora keeps its service fee.", actor, now);
+      }
+    });
+  } catch {
+    return { ok: false, reason: "This booking changed while you were cancelling it. Open it again and check." };
+  }
+  await audit(actor, "booking.cancelled", requestId, String(terms.refundMinor));
+  return { ok: true, value: { refundMinor: terms.refundMinor, keptMinor: terms.keptMinor } };
 }
 
 /* --------------------------------------- work the farmer never answered about */

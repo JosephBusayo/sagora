@@ -14,6 +14,11 @@ import { randomUUID } from "node:crypto";
 import { AVAILABILITY, SERIAL_STATES, listAssets, kindLabel } from "@/lib/equipment";
 import { offerableServices } from "@/lib/pairing";
 import { MachinesStep } from "@/components/setup/MachinesStep";
+import Link from "next/link";
+import { ModalShell } from "@/components/app/ModalShell";
+import { DestinationForm } from "@/components/payments/DestinationForm";
+import { saveSetupDestination } from "../(app)/payments/actions";
+import { destinationFor, networkLabel } from "@/lib/settlement";
 
 export const metadata: Metadata = { title: "Set up your business" };
 
@@ -37,7 +42,8 @@ const STATUS: Record<Exclude<BusinessStatus, "draft">, { title: string; body: st
   },
 };
 
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ payout?: string }> }) {
+  const sp = await searchParams;
   const user = await requireProvider();
   // A teammate who accepted an invite has no business of their own: send them to the workspace.
   const owned = await getBusinessForUser(user.id);
@@ -56,6 +62,10 @@ export default async function Page() {
   // owned, not on Sagora's approval: nothing is approved yet while somebody is still applying.
   const assets = await listAssets(b.id);
   const readiness = await offerableServices(b.id, SERVICES.map((x) => x.id));
+  // Where Sagora sends the money. Asked for before the application goes, so an approved provider
+  // is never owed money with nowhere to send it (Joseph, 2 Dec 2026).
+  const destination = await destinationFor(b.id);
+  const payoutName = destination ? (destination.method === "bank" ? destination.bank || "Bank account" : networkLabel(destination.network) || "Mobile money") : "";
 
   return (
     <main className="setup">
@@ -98,6 +108,23 @@ export default async function Page() {
             documents={
               <DocumentsSection docs={docs.map((d) => ({ id: d.id, kind: d.kind, kindLabel: documentKindLabel(d.kind), fileName: d.fileName }))} />
             }
+            payout={
+              <section className="setup__payout" id="payout" aria-labelledby="payout-title">
+                <h3 className="field__label" id="payout-title">Where Sagora pays you</h3>
+                {destination ? (
+                  <p className="field__helper">
+                    {payoutName}, {destination.accountRef}, in the name of {destination.accountName}.{" "}
+                    <Link href="/provider/setup?payout=change#payout">Change</Link>
+                  </p>
+                ) : (
+                  <>
+                    <p className="field__helper">The bank account or mobile money number your earnings are sent to. You need this before you can send your application.</p>
+                    <Link href="/provider/setup?payout=change#payout" className="button button--soft button--inline">Add payout account</Link>
+                  </>
+                )}
+                {sp.payout === "saved" ? <p className="notice notice--success" role="status">Payout account saved.</p> : null}
+              </section>
+            }
             machines={
               <MachinesStep
                 machines={assets.map((a) => ({ id: a.id, name: a.name, kindLabel: kindLabel(a.kind), variant: a.variant }))}
@@ -125,6 +152,23 @@ export default async function Page() {
             {docs.length ? (<><dt>Documents</dt><dd>{docs.map((d) => documentKindLabel(d.kind)).join(", ")}</dd></>) : null}
           </dl>
         )}
+
+        {editable && sp.payout === "change" ? (
+          <ModalShell closeHref="/provider/setup#payout" label="Add payment method" className="modal--asset">
+            <DestinationForm
+              cancelHref="/provider/setup#payout"
+              changing={Boolean(destination)}
+              action={saveSetupDestination}
+              initial={{
+                method: destination?.method ?? "",
+                accountName: destination?.accountName ?? b.name,
+                accountRef: destination?.accountRef ?? "",
+                bank: destination?.bank ?? "",
+                network: destination?.network ?? "",
+              }}
+            />
+          </ModalShell>
+        ) : null}
 
         <form action={signOut} className="setup__signout">
           <PendingButton className="resend__button">Sign out</PendingButton>

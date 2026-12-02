@@ -107,6 +107,8 @@ test("submitting an incomplete form is refused with clear messages", async ({ pa
   await expect(page.getByText(/Still needed in: .*Documents/)).toBeVisible();
   await expect(page.getByText("Add: ID of the person in charge")).toBeVisible();
   await expect(page.getByText("Name the person who can offer and allocate your equipment")).toBeVisible();
+  // And where the money goes: nobody is approved with nowhere to pay them.
+  await expect(page.getByText("Add the account Sagora should pay you into.")).toBeVisible();
 });
 
 test("provider submits, sees a specific waiting state, and can no longer edit", async ({ page }) => {

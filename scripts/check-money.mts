@@ -913,6 +913,50 @@ console.log("\nTranscribing a voice note is capped per caller");
 }
 
 
+console.log("\nA farmer who cancels before work starts gets their money back, less the fee");
+{
+  const c = await fullyPaid("cancel", "MM-CANCEL-1");
+  const a = (await quotes.agreementFor(c.req.id))!;
+  const terms = await settlement.cancellationTerms(c.req.id);
+  await ok("everything paid is held", terms.heldMinor === a.farmerTotalMinor);
+  await ok("the fee is what Sagora keeps", terms.keptMinor === a.feeMinor);
+  await ok("the provider's price is what comes back", terms.refundMinor === a.amountMinor);
+
+  await ok("somebody else cannot cancel it", !(await settlement.cancelBooking(c.owner, c.req.id)).ok);
+  const done = await settlement.cancelBooking(c.farmer, c.req.id);
+  await ok("the farmer can cancel a scheduled job", done.ok);
+  await ok("the request is cancelled", (await requests.getById(c.req.id))?.status === "cancelled");
+  await ok("the job is cancelled, freeing its machine", (await jobs.jobForRequest(c.req.id))?.status === "cancelled");
+  await ok("cancelling twice is refused", !(await settlement.cancelBooking(c.farmer, c.req.id)).ok);
+
+  const refund = (await settlement.releasesFor(c.req.id)).find((r) => r.kind === "refund")!;
+  await ok("a refund is waiting for approval", refund?.status === "prepared");
+  await ok("it sends the farmer the provider's price", refund.netMinor === a.amountMinor && refund.feeMinor === a.feeMinor);
+  const feeBefore = await ledger.balance("fee:platform");
+  await ok("the farmer cannot approve their own refund", !(await settlement.approveRelease(c.farmer, refund.id)).ok);
+  await ok("a second person approves it", (await settlement.approveRelease(staffB, refund.id)).ok);
+  await ok("the fee moves to Sagora", await ledger.balance("fee:platform") - feeBefore === a.feeMinor);
+  await ok("the rest is owed back to the farmer", await ledger.balance(`refundable:${c.req.id}`) === a.amountMinor);
+  await ok("nothing is left held against the job", await ledger.balance(`funds:${c.req.id}`) === 0);
+  await ok("the provider is owed nothing for it", (await settlement.walletFor(c.biz)).heldMinor === 0);
+  await ok("the amount sent must be the refund, not what was paid",
+    !(await settlement.markSent(staffA, refund.id, "mobile_money", "MM-RF-1", a.farmerTotalMinor)).ok);
+  await ok("sending the refund clears it", (await settlement.markSent(staffA, refund.id, "mobile_money", "MM-RF-2", a.amountMinor)).ok);
+  await ok("and the ledger still balances", await ledger.ledgerIsBalanced());
+
+  // Work that has started is no longer the farmer's call alone.
+  const s2 = await fullyPaid("started", "MM-CANCEL-2");
+  await db.run("UPDATE job SET status='in_progress' WHERE request_id=?", s2.req.id);
+  const refused = await settlement.cancelBooking(s2.farmer, s2.req.id);
+  await ok("once work has started the farmer cannot cancel", !refused.ok && refused.reason.includes("Sagora"));
+
+  // Agreed but not paid: it cancels, and there is nothing to refund.
+  const u = await paidJobFixture("unpaid-cancel");
+  const none = await settlement.cancelBooking(u.farmer, u.req.id);
+  await ok("an unpaid booking cancels with nothing to refund", none.ok && none.value?.refundMinor === 0);
+  await ok("and no refund is prepared", (await settlement.releasesFor(u.req.id)).length === 0);
+}
+
 console.log(`\n${checks - fail.length}/${checks} checks passed.`);
 if (fail.length) {
   console.log(`\nFailures:\n${fail.map((f) => `  - ${f}`).join("\n")}`);

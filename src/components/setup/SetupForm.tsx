@@ -30,6 +30,8 @@ type Props = {
   documents: React.ReactNode;
   /** Rendered inside step two, above the services the machines decide. */
   machines: React.ReactNode;
+  /** Rendered at the end of step two: the account Sagora pays into, saved on its own form. */
+  payout: React.ReactNode;
   machineCount: number;
 };
 
@@ -40,7 +42,7 @@ type Props = {
 const FIELD_STEP: Record<string, number> = {
   businessType: 0, name: 0, phone: 0, email: 0, authorisedName: 0, authorisedRole: 0,
   district: 0, town: 0, officeAddress: 0, documents: 0,
-  operatingDistricts: 1, machines: 1, services: 1,
+  operatingDistricts: 1, machines: 1, services: 1, payout: 1,
   pricingBasis: 1, includedCosts: 1, depositTerms: 1, cancellationTerms: 1, description: 1,
 };
 
@@ -79,7 +81,7 @@ function Choice({ name, label, options, value, error, hint }: {
  */
 export function SetupForm({
   initial, districts, services, operatingDistricts, businessTypes, pricingBases,
-  documents, machines, machineCount,
+  documents, machines, payout, machineCount,
 }: Props) {
   const [state, action, saving] = useActionState(useSafely(saveSetup), {} as FormState);
   const e = state.fieldErrors ?? {};
@@ -225,6 +227,9 @@ export function SetupForm({
           </div>
           {e.description ? <p className="field__error">{e.description}</p> : null}
         </div>
+
+        {payout}
+        {e.payout ? <p className="notice notice--error" role="alert">{e.payout}</p> : null}
       </div>
 
       {steps.stepError ? <p className="notice notice--error" role="alert">{steps.stepError}</p> : null}

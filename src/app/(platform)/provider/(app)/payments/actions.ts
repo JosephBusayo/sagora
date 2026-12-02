@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { requireWorkspace } from "@/lib/guard";
+import { requireProvider } from "@/lib/session";
+import { getBusinessForUser } from "@/lib/business";
 import { normaliseSierraLeonePhone } from "@/lib/phone";
 import { requestPayout, setDestination, isNetwork } from "@/lib/settlement";
 import { checkVerificationCode, requiresVerification, sendVerificationCode } from "@/lib/monime-verify";
@@ -13,6 +15,34 @@ const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 export async function saveDestination(_prev: FormState, fd: FormData): Promise<FormState> {
   const { user, business, permission } = await requireWorkspace();
   if (permission !== "full_access") return { error: "You do not have permission to change where money goes." };
+  const state = await saveFor(business.id, user.id, fd);
+  if (!state.fieldErrors && !state.error && state.values?.awaitingCode !== "1" && !str(fd, "resetCode")) {
+    revalidatePath("/provider/payments");
+    return { notice: "Saved. Any payout waiting to be sent has gone back for approval." };
+  }
+  return state;
+}
+
+/**
+ * The same account, asked for while a provider is still applying (Joseph, 2 Dec 2026). Only the
+ * owner of a business still being filled in; once it is approved, the Payments page changes it.
+ */
+export async function saveSetupDestination(_prev: FormState, fd: FormData): Promise<FormState> {
+  const user = await requireProvider();
+  const own = await getBusinessForUser(user.id);
+  if (!own || !(own.status === "draft" || own.status === "changes_requested")) redirect("/provider/setup");
+  const state = await saveFor(own.id, user.id, fd);
+  if (!state.fieldErrors && !state.error && state.values?.awaitingCode !== "1" && !str(fd, "resetCode")) {
+    revalidatePath("/provider/setup");
+    redirect("/provider/setup?payout=saved");
+  }
+  return state;
+}
+
+/** Checks and saves a payout account for a business, asking for a code to a mobile money number. */
+async function saveFor(businessId: string, userId: string, fd: FormData): Promise<FormState> {
+  const business = { id: businessId };
+  const user = { id: userId };
 
   const method = str(fd, "method");
   const accountName = str(fd, "accountName");
@@ -55,9 +85,7 @@ export async function saveDestination(_prev: FormState, fd: FormData): Promise<F
 
   const result = await setDestination(business.id, user.id, { method, accountName, accountRef, bank, network });
   if (!result.ok) return { error: result.reason, values };
-
-  revalidatePath("/provider/payments");
-  return { notice: "Saved. Any payout waiting to be sent has gone back for approval." };
+  return {};
 }
 
 export async function requestPayoutAction() {

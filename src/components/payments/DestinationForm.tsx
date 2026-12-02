@@ -8,6 +8,7 @@ import { Icon } from "@/components/app/Icon";
 import { OtpInput } from "@/components/auth/OtpInput";
 import { useFormStatus } from "react-dom";
 import { saveDestination } from "@/app/(platform)/provider/(app)/payments/actions";
+import type { FormState } from "@/app/(platform)/provider/actions";
 
 export type DestinationInitial = { method: string; accountName: string; accountRef: string; bank: string; network: string };
 
@@ -42,7 +43,11 @@ function Save({ label = "Save payout account" }: { label?: string }) {
  * Where a provider's money is sent, in the design's steps: pick Bank account or Monime, then fill
  * in that account. Payouts are still sent by the Sagora team, so nothing here talks to a bank.
  */
-export function DestinationForm({ initial, cancelHref, changing }: { initial: DestinationInitial; cancelHref: string; changing: boolean }) {
+export function DestinationForm({ initial, cancelHref, changing, action = saveDestination }: {
+  initial: DestinationInitial; cancelHref: string; changing: boolean;
+  /** Where it is saved: the Payments page by default, or the setup page while applying. */
+  action?: (prev: FormState, fd: FormData) => Promise<FormState>;
+}) {
   const [method, setMethod] = useState(initial.method || "");
   const [step, setStep] = useState<"choose" | "details">("choose");
   const [missing, setMissing] = useState(false);
@@ -86,7 +91,7 @@ export function DestinationForm({ initial, cancelHref, changing }: { initial: De
         <h2>{bank ? "Add payment method" : "Add Monime account"}</h2>
         <p>{bank ? "Choose how you want to receive your payouts." : "Enter your Monime account details"}</p>
       </header>
-      <SoftForm action={saveDestination}>
+      <SoftForm action={action}>
         {(s) => {
           const e = s.fieldErrors ?? {};
           const v = s.values ?? {};

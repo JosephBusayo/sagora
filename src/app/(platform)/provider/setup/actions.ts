@@ -1,5 +1,6 @@
 "use server";
 
+import { destinationFor } from "@/lib/settlement";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
@@ -102,9 +103,13 @@ export async function saveSetup(_prev: FormState, fd: FormData): Promise<FormSta
         }
       }
     }
+    // Where Sagora sends the money, asked before approval so no provider is ever owed money with
+    // nowhere to send it (Joseph, 2 Dec 2026). Saved on its own form, so only checked here.
+    if (own && !(await destinationFor(own.id))) fieldErrors.payout = "Add the account Sagora should pay you into.";
     if (Object.keys(fieldErrors).length) {
       const sections = SECTIONS.filter(([, keys]) => keys.some((k) => fieldErrors[k])).map(([s]) => s);
       if (docsMissing.length) sections.push("Documents");
+      if (fieldErrors.payout) sections.push("Payout account");
       return { fieldErrors, values, error: `Not sent yet. Still needed in: ${sections.join(", ")}.` };
     }
   } else {

@@ -2118,3 +2118,16 @@ button.chip:hover:not(:disabled) { background: #ececec; }
 .visit__fields .field__label { font: 500 12px/18px var(--font-sans); }
 .visit__fields > .button, .visit__ask .button { flex: none; height: 50px; }
 @media (max-width: 480px) { .visit__fields > .button { flex: 1 1 100%; } }
+
+/* The provider's balance, beside the greeting: what Sagora owes them, opening Payments. */
+.greeting-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin: 0 0 29px; }
+.greeting-row > .greeting { margin: 0; }
+.balance-card { position: relative; display: grid; gap: 2px; min-width: 240px; padding: 16px 52px 16px 20px; border: 1px solid var(--color-hairline); border-radius: 16px; background: #f8f9f6; color: var(--color-heading); text-decoration: none; }
+.balance-card:hover { background: var(--color-field-soft); }
+.balance-card__label { color: var(--color-text-muted); font: 500 14px/20px var(--font-sans); }
+.balance-card__amount { font: 600 24px/32px var(--font-sans); }
+.balance-card__sub { color: var(--color-text-muted); font: 500 13px/18px var(--font-sans); }
+.balance-card > .icon { position: absolute; top: 16px; right: 18px; }
+.setup__payout { margin: 24px 0 0; padding-top: 20px; border-top: 1px solid var(--color-border); }
+.setup__payout .field__helper { margin: 4px 0 12px; }
+@media (max-width: 600px) { .balance-card { width: 100%; } }

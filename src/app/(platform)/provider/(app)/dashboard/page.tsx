@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { requireWorkspace } from "@/lib/guard";
+import { walletFor } from "@/lib/settlement";
+import { formatAmount } from "@/lib/money";
 import { Shell } from "@/components/app/Shell";
 import { EmptyState } from "@/components/app/EmptyState";
 import { Icon, ServiceIcon } from "@/components/app/Icon";
@@ -37,7 +39,11 @@ const fmtYear = (iso: string) =>
  * and never estimated.
  */
 export default async function Page() {
-  const { user, business } = await requireWorkspace();
+  const { user, business, permission } = await requireWorkspace();
+  // The money, at the top where a provider looks first (Joseph, 2 Dec 2026). Earned and confirmed
+  // is the balance; work still going on is said separately, because it is not theirs yet. Only for
+  // those allowed to see the earnings, as on the Payments page.
+  const purse = permission === "full_access" ? await walletFor(business.id) : null;
   const firstName = user.name.trim().split(/\s+/)[0];
 
   const quotes = await listQuotes(business.id);
@@ -73,10 +79,22 @@ export default async function Page() {
 
   return (
     <Shell crumb={{ label: "Home", icon: "home" }} user={{ name: user.name }} unread={await unreadCount(user)}>
-      <div className="greeting">
-        <p className="greeting__date">{todayLong()}</p>
-        <h1 className="greeting__title">{greeting()}, {firstName}</h1>
-        <p className="greeting__sub">Here&rsquo;s what&rsquo;s happening with your business today</p>
+      <div className="greeting-row">
+        <div className="greeting">
+          <p className="greeting__date">{todayLong()}</p>
+          <h1 className="greeting__title">{greeting()}, {firstName}</h1>
+          <p className="greeting__sub">Here&rsquo;s what&rsquo;s happening with your business today</p>
+        </div>
+        {purse ? (
+          <Link href="/provider/payments" className="balance-card" aria-label={`Your balance, ${formatAmount(purse.withdrawableMinor + purse.maturingMinor)}. Open payments`}>
+            <span className="balance-card__label">Your balance</span>
+            <strong className="balance-card__amount">{formatAmount(purse.withdrawableMinor + purse.maturingMinor)}</strong>
+            <span className="balance-card__sub">
+              {purse.heldMinor > 0 ? `+ ${formatAmount(purse.heldMinor)} on jobs not finished yet` : `${formatAmount(purse.withdrawnMinor)} paid to you so far`}
+            </span>
+            <Icon name="arrowOut" size={20} />
+          </Link>
+        ) : null}
       </div>
 
       {/* The three things the design offers a provider from here, in its words and pictures. */}

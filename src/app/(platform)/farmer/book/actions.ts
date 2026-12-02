@@ -325,3 +325,39 @@ export async function cancelRequest(fd: FormData) {
   await flash("Request withdrawn.");
   redirect(who.guest ? who.page : "/farmer/requests");
 }
+
+/**
+ * The farmer cancels a booking that is agreed, and perhaps paid, before the work starts. What was
+ * paid comes back less Sagora's service fee, once Sagora has approved and sent the refund.
+ */
+export async function cancelBookingAction(fd: FormData) {
+  const id = String(fd.get("id") ?? "");
+  const { requesterFor } = await import("@/lib/requester");
+  const who = await requesterFor(id);
+  const { agreementFor } = await import("@/lib/quotes");
+  const { cancelBooking } = await import("@/lib/settlement");
+  const { formatAmount } = await import("@/lib/money");
+  const agreement = await agreementFor(id);
+  const result = await cancelBooking(who.actor, id);
+  if (!result.ok) redirect(`${who.page}?error=${encodeURIComponent(result.reason)}`);
+
+  const r = await getById(id);
+  const provider = agreement
+    ? await db.get("SELECT email, name FROM provider_business WHERE id=?", agreement.businessId) as { email: string; name: string } | undefined
+    : undefined;
+  if (provider?.email && r) {
+    await notify({
+      kind: "booking.cancelled",
+      dedupeKey: `booking.cancelled:${id}`,
+      to: provider.email,
+      subject: `Booking ${r.reference} was cancelled`,
+      text: `${provider.name}: ${r.contactName} cancelled booking ${r.reference} in ${r.village} before the work started. ` +
+        "The dates and machines held for it are free again.",
+    });
+  }
+  const { refundMinor, keptMinor } = result.value ?? { refundMinor: 0, keptMinor: 0 };
+  await flash(refundMinor > 0
+    ? `Booking cancelled. Sagora will send you ${formatAmount(refundMinor)}; the ${formatAmount(keptMinor)} service fee is not refunded.`
+    : "Booking cancelled.");
+  redirect(who.page);
+}
