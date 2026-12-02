@@ -12,7 +12,7 @@ export const metadata: Metadata = {
     "What Sagora, farmers and providers each agree to: requests and quotes, deposits, job completion, holding periods, refunds, cancellations and disputes.",
 };
 
-const UPDATED = "28 November 2026";
+const UPDATED = "2 December 2026";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -205,11 +205,16 @@ export default function Page() {
           reservation lapses on its own.
         </p>
         <p>
-          Once a deposit is paid, a cancellation by either side is handled by Sagora&rsquo;s staff.
-          What is returned depends on what the provider has already done and spent — travelling to
-          the farm and starting work are not the same as a cancellation the day after booking.
-          Each provider also states their own cancellation terms on their profile, and those terms
-          form part of the agreement the farmer accepted.
+          After paying, a farmer can still cancel, from their request, until the work starts. They
+          get back everything they paid except Sagora&rsquo;s service fee, which is not refunded.
+          The provider is told, and the dates and machines held for the job are freed. The refund
+          is prepared and approved by Sagora like any other.
+        </p>
+        <p>
+          Once the work has started, a cancellation is handled by Sagora&rsquo;s staff, and so is any
+          cancellation by the provider. What is returned then depends on what the provider has
+          already done. Each provider states their own cancellation terms, and Sagora follows them
+          in those cases.
         </p>
       </Section>
 
@@ -264,8 +269,8 @@ export default function Page() {
 
       <Section title="Things still to be confirmed">
         <p>
-          Two points on this page describe business arrangements rather than software, and both
-          need confirming by Sagora before launch. They are named here rather than glossed over:
+          One point on this page describes a business arrangement rather than software, and it
+          needs confirming by Sagora before launch. It is named here rather than glossed over:
         </p>
         <ul>
           <li>
@@ -273,10 +278,6 @@ export default function Page() {
             has been received against each job and releases it on the rules above. The account
             arrangements behind that — who holds the balance in the meantime, and under whose
             protection — are a matter for Sagora and its payment provider.
-          </li>
-          <li>
-            <strong>What is returned on a cancellation after a deposit.</strong> It is decided case
-            by case today. A fixed scale would be fairer to everyone and needs agreeing.
           </li>
         </ul>
       </Section>

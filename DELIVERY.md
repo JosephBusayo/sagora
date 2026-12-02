@@ -253,6 +253,7 @@ Run with throwaway provider, admin and farmer accounts, all since deleted.
    rules. Where the balance sits in between, and under whose protection, is an arrangement between
    Sagora and its payment provider. It needs an answer before launch. The terms page names it as
    outstanding rather than claiming something the software cannot assert.
-7. **The cancellation scale after a deposit.** Decided case by case today. A fixed scale — what is
-   returned at what notice, and what a provider keeps once they have travelled — would be fairer to
-   both sides and needs agreeing. The terms page says so plainly rather than inventing one.
+7. **Cancellation after paying — decided by Joseph, 2 December 2026.** Until the work starts, the
+   farmer can cancel from their request and gets back everything they paid except Sagora's service
+   fee; the refund is prepared for two people to approve. After the work starts, or when a provider
+   cancels, Sagora's staff settle it using the provider's stated terms. The terms page says so.

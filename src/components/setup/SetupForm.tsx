@@ -218,7 +218,7 @@ export function SetupForm({
           hint="Farmers compare quotes on this. Say whether fuel, the operator and getting the machine to the farm are in your price or charged on top." />
         <Field name="depositTerms" label="Deposit you ask for" placeholder="For example, half before we travel, or No deposit" maxLength={300} defaultValue={val("depositTerms")} error={e.depositTerms} />
         <Field name="cancellationTerms" label="If the work is cancelled" placeholder="For example, full refund up to 2 days before" maxLength={300} defaultValue={val("cancellationTerms")} error={e.cancellationTerms}
-          hint="These terms become part of the agreement a farmer accepts, and Sagora follows them when it settles a cancellation. Be specific about how much notice you need." />
+          hint="Sagora follows these terms when a job is cancelled after the work has started, or when you cancel. Before the work starts, a farmer who cancels gets back what they paid, less Sagora's service fee." />
 
         <div className={`field${e.description ? " field--invalid" : ""}`}>
           <label className="field__label" htmlFor={descId}>About your business <span className="setup__optional">(optional)</span></label>
