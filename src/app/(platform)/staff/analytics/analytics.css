@@ -1,0 +1,42 @@
+/* Admin Analytics. No design frame exists for this screen; it reuses the staff screens' cards and
+   the brand green, one hue throughout, so no colour has to be learnt. */
+.an__kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+.an__kpi { padding: 14px; border: 1px solid var(--color-border); border-radius: var(--radius-field); background: var(--color-surface); }
+.an__kpi b { display: block; font-size: 26px; line-height: 1.2; color: var(--color-text); font-variant-numeric: tabular-nums; }
+.an__kpi span { font-size: 13px; color: var(--color-text-muted); }
+
+/* Column chart: one series, bars anchored to a recessive baseline, 2px gaps, 4px rounded tops. */
+.an__cols { position: relative; display: flex; align-items: flex-end; gap: 2px; height: 160px; padding-top: 18px;
+  border-bottom: 1px solid var(--color-hairline, #e6e6e6); }
+.an__col { position: relative; flex: 1 1 0; min-width: 0; height: 100%; display: flex; align-items: flex-end; }
+.an__col i { display: block; width: 100%; background: var(--color-brand); border-radius: 4px 4px 0 0; min-height: 0; }
+.an__col--zero i { height: 0 !important; }
+.an__col:hover i, .an__col:focus-visible i { background: var(--color-brand-hover); }
+.an__col:focus-visible { outline: 2px solid var(--color-brand); outline-offset: 2px; }
+.an__col .an__tip { display: none; position: absolute; bottom: calc(100% + 4px); left: 50%; transform: translateX(-50%);
+  white-space: nowrap; padding: 4px 8px; border-radius: 6px; background: #191919; color: #fff; font-size: 12px; z-index: 2; pointer-events: none; }
+.an__col:hover .an__tip, .an__col:focus-visible .an__tip { display: block; }
+.an__max { position: absolute; top: 0; left: 0; font-size: 12px; color: var(--color-text-muted); }
+.an__axis { display: flex; justify-content: space-between; font-size: 12px; color: var(--color-text-muted); margin-top: 6px; }
+
+/* Bar rows: funnels, devices. The label and number stay in text ink; the bar carries length only. */
+.an__bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.an__bar { display: grid; grid-template-columns: minmax(110px, 34%) 1fr auto; gap: 10px; align-items: center; font-size: 14px; }
+.an__track { height: 12px; background: #f2f4ec; border-radius: 4px; overflow: hidden; }
+.an__track i { display: block; height: 100%; background: var(--color-brand); border-radius: 0 4px 4px 0; }
+.an__num { font-variant-numeric: tabular-nums; text-align: right; min-width: 3ch; }
+.an__drop { grid-column: 2 / -1; font-size: 12px; color: var(--color-text-muted); margin-top: -6px; }
+
+.an__table { width: 100%; border-collapse: collapse; font-size: 14px; }
+.an__table th, .an__table td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--color-hairline, #eee); }
+.an__table th { font-weight: 600; color: var(--color-text-muted); font-size: 13px; }
+.an__table td.n, .an__table th.n { text-align: right; font-variant-numeric: tabular-nums; }
+.an__wrap { overflow-x: auto; }
+.an__grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+
+@media (max-width: 600px) {
+  .an__bar { grid-template-columns: 1fr auto; }
+  .an__track { grid-column: 1 / -1; order: 3; }
+  .an__drop { grid-column: 1 / -1; margin-top: 0; }
+  .an__cols { height: 120px; }
+}

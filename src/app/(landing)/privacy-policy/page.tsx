@@ -10,7 +10,7 @@ export const metadata: Metadata = {
 /** Set SAGORA_PRIVACY_EMAIL to the address that answers privacy requests. */
 const privacyEmail = () => process.env.SAGORA_PRIVACY_EMAIL?.trim();
 
-const UPDATED = "16 November 2026";
+const UPDATED = "8 December 2026";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -52,6 +52,21 @@ export default function Page() {
           <li><strong>Voice notes</strong> — if you describe a request by speaking instead of filling a form, we keep the written transcript and the details taken from it. <strong>The recording itself is not kept</strong> once it has been read.</li>
           <li><strong>The phone app</strong> — if you allow notifications, a code identifying your phone, so we can tell you when a quote arrives. It does not identify you to anyone else and is deleted when it stops working.</li>
         </ul>
+      </Section>
+
+      <Section title="Cookies">
+        <p>
+          <strong>Essential cookies</strong> keep you signed in and hold a form you have half filled in. Sagora
+          cannot work without them, so they are always on.
+        </p>
+        <p>
+          <strong>Analytics</strong> are only on if you press Accept when we ask. They count which screens are
+          used and for how long, against a random number kept in your browser, never your name, email or
+          phone number. If you are signed in, the screens you open are linked to your account. Press
+          &ldquo;Essential only&rdquo; and nothing is counted. To change your answer, clear Sagora&apos;s cookies in
+          your browser and we will ask again.
+        </p>
+        <p>We also keep a record of each time somebody signs in to an account, to keep accounts safe.</p>
       </Section>
 
       <Section title="Why we hold it">

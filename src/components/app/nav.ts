@@ -88,6 +88,7 @@ export const NAV: Record<Audience, { home: string; groups: NavGroup[]; personal:
           { href: "/staff/admin/requests", label: "All requests", icon: "requests", adminOnly: true },
           { href: "/staff/admin/providers", label: "All providers", icon: "store", adminOnly: true },
           { href: "/staff/admin/farmers", label: "All farmers", icon: "account", adminOnly: true },
+          { href: "/staff/analytics", label: "Analytics", icon: "reports", adminOnly: true },
         ],
       },
     ],

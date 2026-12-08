@@ -1,7 +1,8 @@
 .button {
   position: fixed;
   right: 20px;
-  bottom: 20px;
+  /* Lifted above the cookie card while it is showing (--consent-space is set by Consent). */
+  bottom: calc(20px + var(--consent-space, 0px));
   z-index: 60;
   display: inline-flex;
   align-items: center;
@@ -20,5 +21,5 @@
 .button:focus-visible { outline: 3px solid #d1e898; outline-offset: 3px; }
 .inline { position: static; box-shadow: none; }
 @media (max-width: 480px) {
-  .button:not(.inline) { right: 16px; bottom: 16px; padding: 0 18px 0 14px; font-size: 15px; }
+  .button:not(.inline) { right: 16px; bottom: calc(16px + var(--consent-space, 0px)); padding: 0 18px 0 14px; font-size: 15px; }
 }

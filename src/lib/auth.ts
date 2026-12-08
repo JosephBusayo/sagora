@@ -5,9 +5,10 @@ import { nextCookies } from "better-auth/next-js";
 import { siteUrl } from "./site";
 import { authConnection } from "./db";
 import { notify } from "./outbox";
+import { OTP_LENGTH_PUBLIC } from "./constants";
 
-/** Length of every emailed code. The design shows seven boxes. */
-export const OTP_LENGTH = 7;
+/** Length of every emailed code: set once, in lib/constants, which the boxes read too. */
+export const OTP_LENGTH = OTP_LENGTH_PUBLIC;
 /** Codes expire after 10 minutes and allow 5 wrong tries. */
 const OTP_TTL_SECONDS = 600;
 
@@ -53,6 +54,23 @@ export const auth = betterAuth({
       // to true so every existing staff account keeps working the day this ships; an admin narrows
       // it per person once Sagora names who actually sits at the finance desk (WAITING-ON #9).
       financeAccess: { type: "boolean", required: false, defaultValue: true, input: false },
+    },
+  },
+
+  // Who signed in and when, for the admin Analytics screen. Loaded when needed rather than
+  // imported, because analytics reaches the outbox and this file is loaded by nearly everything.
+  databaseHooks: {
+    session: {
+      create: {
+        after: async (session) => {
+          try {
+            const { recordSignIn } = await import("./analytics");
+            await recordSignIn(session.userId, (session as { userAgent?: string | null }).userAgent);
+          } catch {
+            // Never let the record of a sign-in stop the sign-in.
+          }
+        },
+      },
     },
   },
 

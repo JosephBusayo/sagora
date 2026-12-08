@@ -1,7 +1,9 @@
+import { Consent } from "@/components/consent/Consent";
 import { PageProgress } from "@/components/app/PageProgress";
 import { ConfirmHost } from "@/components/app/ConfirmHost";
 import { Toaster } from "@/components/app/Toaster";
 import { ConnectionBanner } from "@/components/app/ConnectionBanner";
+import { siteUrl } from "@/lib/site";
 import type { Metadata, Viewport } from "next";
 import { GeistSans } from "geist/font/sans";
 import localFont from "next/font/local";
@@ -11,6 +13,7 @@ import "./globals.css";
 const inter = localFont({ src: "./fonts/inter-latin.woff2", weight: "100 900", variable: "--font-inter" });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl()),
   title: { default: "Sagora", template: "%s · Sagora" },
   description: "Book agricultural services and run your service business in one place.",
 };
@@ -27,6 +30,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Toaster />
         <ConnectionBanner />
         <ConfirmHost />
+        <Consent />
       </body>
     </html>
   );

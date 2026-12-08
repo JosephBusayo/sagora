@@ -1,0 +1,27 @@
+/* The cookie choice: a card along the bottom edge, both buttons the same size and weight so
+   neither answer is the easy one. Shared by the landing page and the app, which have separate
+   style sheets, hence a file of its own with its own colours. Stacked under dialogs (the app's
+   .modal-backdrop is z-index 20), so an open dialog is never covered: the card is answered after. */
+.consent {
+  position: fixed; z-index: 19; left: 16px; right: 16px; bottom: 16px;
+  max-width: 620px; margin: 0 auto; padding: 16px 18px;
+  display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center;
+  background: #ffffff; color: #191919;
+  border: 1px solid #e6e8df; border-radius: 16px; box-shadow: 0 6px 24px rgba(31, 42, 26, 0.12);
+  font: 500 14px/21px var(--font-geist-sans, system-ui, sans-serif);
+}
+.consent__text { flex: 1 1 260px; margin: 0; }
+.consent__text a { color: #567621; text-decoration: underline; }
+.consent__actions { display: flex; gap: 8px; flex: 0 0 auto; }
+.consent__button {
+  min-height: 44px; min-width: 120px; padding: 0 16px; border-radius: 999px; cursor: pointer;
+  font: 600 14px/1 var(--font-geist-sans, system-ui, sans-serif);
+  border: 1px solid #c9cdbd; background: #ffffff; color: #191919;
+}
+.consent__button--accept { border-color: #567621; }
+.consent__button:focus-visible { outline: 2px solid #567621; outline-offset: 2px; }
+@media (max-width: 420px) {
+  .consent { left: 8px; right: 8px; bottom: 8px; }
+  .consent__actions { width: 100%; }
+  .consent__button { flex: 1 1 0; min-width: 0; }
+}

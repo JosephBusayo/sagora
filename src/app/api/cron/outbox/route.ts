@@ -4,6 +4,7 @@ import { sweepCheckouts } from "@/lib/online-payments";
 import { purgeExpiredDocuments } from "@/lib/business-documents";
 import { sweepExpired } from "@/lib/holds";
 import { sweepExpiredQuotes, sweepUnpaidBookings } from "@/lib/quotes";
+import { remindStalledProviders } from "@/lib/analytics";
 
 /**
  * Sends whatever is waiting in the outbox, checks open Monime checkouts, purges any provider
@@ -35,7 +36,10 @@ export async function GET(req: Request) {
   // A07: accepted work nobody paid for stops holding the calendar. The agreement survives; the
   // dates do not.
   const bookingsLapsed = await sweepUnpaidBookings();
+  // One reminder to providers who stopped setting up. Off unless ABANDONED_REG_EMAILS=on, and
+  // queued before the drain below so it goes out on this same run.
+  const setupReminders = await remindStalledProviders();
   return Response.json({
-    outbox: await drain(100), checkouts, documentsPurged, quotesExpired, holdsReleased, bookingsLapsed,
+    outbox: await drain(100), checkouts, documentsPurged, quotesExpired, holdsReleased, bookingsLapsed, setupReminders,
   });
 }
