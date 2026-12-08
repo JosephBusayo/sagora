@@ -2147,3 +2147,7 @@ button.chip:hover:not(:disabled) { background: #ececec; }
 }
 .modal__close:hover, .modal__close:focus-visible { color: var(--color-heading); }
 @media (max-width: 600px) { .modal__close { margin: -18px -14px 0 0; } }
+
+/* Machines and equipment: two lists on one register, as compact page tabs under the filters. */
+.equipment__lists { justify-content: flex-start; gap: 4px; width: fit-content; max-width: 100%; }
+.setup__machines + .setup__machines { margin-top: 20px; }

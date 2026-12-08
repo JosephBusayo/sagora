@@ -21,6 +21,7 @@ import { useSafely } from "@/components/app/safely";
 import type { FormState } from "@/lib/auth-flows";
 import { ZONE } from "@/lib/zone";
 import { ModalClose } from "@/components/app/ModalClose";
+import { categoryOf, type AssetCategory } from "@/lib/catalogue";
 
 /**
  * One fault. `resolvedAt` is null while it is open.
@@ -854,8 +855,10 @@ function DeleteModal({ a, onClose }: { a: AssetView; onClose: () => void }) {
 
 export function EquipmentList({
   assets, services, availability, serialStates, conditions, readiness, verdicts,
-  pairableServices, otherProviders, submissionKey, canEdit,
+  pairableServices, otherProviders, submissionKey, canEdit, initialList = "machine",
 }: {
+  /** Which list opens first: `?list=equipment` links straight to the equipment. */
+  initialList?: AssetCategory;
   assets: AssetView[]; services: Option[]; availability: Option[];
   serialStates: Option[];
   /** The four condition states, for the filter. Passed in because lib/equipment is server-only. */
@@ -868,6 +871,15 @@ export function EquipmentList({
   canEdit: boolean;
 }) {
   const [editing, setEditing] = useState<AssetView | null | "new">(null);
+  /**
+   * Machines and equipment as two lists on one register (design note, approved 8 Dec 2026). Which
+   * list an item is on comes from its kind; the filters below apply within the list shown.
+   */
+  const [list, setList] = useState<AssetCategory>(initialList);
+  const inList = assets.filter((a) => categoryOf(a.kind) === list);
+  const machineChoices = assets
+    .filter((a) => categoryOf(a.kind) === "machine" && a.status !== "retired")
+    .map((a) => ({ id: a.id, name: a.name, kind: a.kind }));
   const [faulting, setFaulting] = useState<AssetView | null>(null);
   const [openId, setOpenId] = useState<string | null>(null);
   const [deleting, setDeleting] = useState<AssetView | null>(null);
@@ -892,7 +904,7 @@ export function EquipmentList({
   const [term, setTerm] = useState("");
 
   const needle = term.trim().toLowerCase();
-  const shown = assets.filter((a) => {
+  const shown = inList.filter((a) => {
     if (show && (show === "available") !== !a.unavailable) return false;
     if (service && !a.services.includes(service)) return false;
     if (district && !a.districts.includes(district)) return false;
@@ -972,19 +984,38 @@ export function EquipmentList({
         {canEdit ? (
           <button type="button" className="button button--inline" onClick={() => setEditing("new")}>
             <Icon name="plus" size={18} />
-            Add machine
+            {list === "equipment" ? "Add equipment" : "Add machine"}
           </button>
         ) : null}
       </div>
 
-      {assets.length === 0 ? (
-        <div className="table-card"><EmptyState icon="equipment" title="No machines yet" body="No machines on your register yet." /></div>
+      <div className="tabs tabs--page equipment__lists" role="tablist" aria-label="Your register">
+        {(["machine", "equipment"] as const).map((id) => (
+          <button key={id} type="button" role="tab" id={`list-${id}`} aria-selected={list === id}
+            aria-controls="register-list" tabIndex={list === id ? 0 : -1}
+            className={`tabs__tab${list === id ? " tabs__tab--on" : ""}`}
+            onClick={() => setList(id)}
+            onKeyDown={(ev) => {
+              if (ev.key === "ArrowRight" || ev.key === "ArrowLeft") setList(list === "machine" ? "equipment" : "machine");
+            }}>
+            {id === "machine" ? "Machines" : "Equipment"}
+          </button>
+        ))}
+      </div>
+
+      <div role="tabpanel" id="register-list" aria-labelledby={`list-${list}`}>
+      {inList.length === 0 ? (
+        <div className="table-card">
+          {list === "equipment"
+            ? <EmptyState icon="equipment" title="No equipment yet" body="Ploughs, harrows, trailers and anything else that goes on a machine are listed here." />
+            : <EmptyState icon="equipment" title="No machines yet" body="No machines on your register yet." />}
+        </div>
       ) : shown.length === 0 ? (
         <div className="table-card">
           <EmptyState icon="equipment" title="Nothing matches"
             body={onDate
-              ? "No machine is free on that day with those filters. Try another date, or clear the filters."
-              : "No machine on your register matches those filters."} />
+              ? `No ${list === "equipment" ? "equipment" : "machine"} is free on that day with those filters. Try another date, or clear the filters.`
+              : `No ${list === "equipment" ? "equipment" : "machine"} on your register matches those filters.`} />
         </div>
       ) : (
         <div className="equipment-grid">
@@ -1010,13 +1041,16 @@ export function EquipmentList({
         </div>
       )}
 
+      </div>
+
       {open && !editing && !faulting && !deleting ? (
         <DetailsModal a={open} canEdit={canEdit} availability={availability} onClose={() => setOpenId(null)}
           assets={assets} verdicts={verdicts} pairableServices={pairableServices} otherProviders={otherProviders}
           onEdit={() => setEditing(open)} onFault={() => setFaulting(open)} onDelete={() => setDeleting(open)} />
       ) : null}
       {editing ? (
-        <AssetModal asset={editing === "new" ? null : editing} services={services} availability={availability}
+        <AssetModal asset={editing === "new" ? null : editing} category={list} machines={machineChoices}
+          services={services} availability={availability}
           serialStates={serialStates} submissionKey={submissionKey} onClose={() => setEditing(null)} />
       ) : null}
       {faulting ? <FaultModal asset={faulting} onClose={() => setFaulting(null)} /> : null}

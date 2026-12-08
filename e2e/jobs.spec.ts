@@ -240,7 +240,7 @@ test("the same operator cannot be on two overlapping jobs, even with free equipm
 
 test("a fault flags the job without erasing the commitment", async ({ page }) => {
   await signInProvider(page);
-  await page.goto("/provider/equipment");
+  await page.goto("/provider/equipment?list=equipment");
   await page.getByRole("button", { name: "Open Shared Plough" }).click();
   await page.getByRole("dialog", { name: "Shared Plough" }).getByRole("tab", { name: "Faults and repairs" }).click();
   await page.getByRole("dialog", { name: "Shared Plough" }).getByRole("button", { name: "Report a fault" }).click();
@@ -256,7 +256,7 @@ test("a fault flags the job without erasing the commitment", async ({ page }) =>
   await expect(card.locator("p.asset__notes")).toContainText("Shared Plough");
 
   // Clear it again so later steps are not blocked.
-  await page.goto("/provider/equipment");
+  await page.goto("/provider/equipment?list=equipment");
   await page.getByRole("button", { name: "Open Shared Plough" }).click();
   await page.getByRole("dialog", { name: "Shared Plough" }).getByRole("tab", { name: "Faults and repairs" }).click();
   await page.getByRole("dialog", { name: "Shared Plough" }).getByRole("button", { name: "Mark fixed" }).click();

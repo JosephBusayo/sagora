@@ -5,6 +5,7 @@ import { createPortal } from "react-dom";
 import { AssetModal } from "@/components/equipment/AssetModal";
 import type { AssetView } from "@/components/equipment/EquipmentList";
 import { Icon } from "@/components/app/Icon";
+import type { AssetCategory } from "@/lib/catalogue";
 
 type Option = { id: string; label: string };
 
@@ -25,24 +26,36 @@ type Option = { id: string; label: string };
  * HTML. The modal is fixed to the viewport anyway, so where it sits in the tree changes nothing
  * anybody sees.
  */
-export function MachinesStep({ machines, services, availability, serialStates, submissionKey }: {
-  machines: { id: string; name: string; kindLabel: string; variant: string }[];
+export function MachinesStep({ category = "machine", items, machines, services, availability, serialStates, submissionKey }: {
+  /** Machines are required here; equipment is optional and listed second (design note, 8 Dec 2026). */
+  category?: AssetCategory;
+  /** What is already on this list. */
+  items: { id: string; name: string; kindLabel: string; variant: string }[];
+  /** The machines registered so far, so new equipment can name the ones it goes on. */
+  machines: { id: string; name: string; kind: string }[];
   services: Option[]; availability: Option[]; serialStates: Option[];
   submissionKey: string;
 }) {
   const [adding, setAdding] = useState(false);
 
   return (
-    <section className="setup__machines" aria-labelledby="machines-title">
-      <h2 id="machines-title">Your machines</h2>
-      <p className="field__helper">
-        Add at least one machine before you send this for review. The services you can offer
-        depend on what you have, so this comes first.
-      </p>
+    <section className="setup__machines" aria-labelledby={`${category}-title`}>
+      <h2 id={`${category}-title`}>{category === "equipment" ? "Your equipment" : "Your machines"}</h2>
+      {category === "equipment" ? (
+        <p className="field__helper">
+          Optional. Ploughs, harrows, trailers and anything else that goes on a machine. You can also
+          add these later.
+        </p>
+      ) : (
+        <p className="field__helper">
+          Add at least one machine before you send this for review. The services you can offer
+          depend on what you have, so this comes first.
+        </p>
+      )}
 
-      {machines.length ? (
+      {items.length ? (
         <ul className="doc-list">
-          {machines.map((m) => (
+          {items.map((m) => (
             <li key={m.id}>
               <span>
                 {m.name} — {m.kindLabel}{m.variant ? `, ${m.variant}` : ""}
@@ -51,18 +64,20 @@ export function MachinesStep({ machines, services, availability, serialStates, s
           ))}
         </ul>
       ) : (
-        <p className="field__helper">No machines added yet.</p>
+        <p className="field__helper">{category === "equipment" ? "No equipment added yet." : "No machines added yet."}</p>
       )}
 
       <button type="button" className="button button--ghost" onClick={() => setAdding(true)}>
         <Icon name="plus" size={20} />
-        Add machine
+        {category === "equipment" ? "Add equipment" : "Add machine"}
       </button>
 
       {adding && typeof document !== "undefined"
         ? createPortal(
             <AssetModal
               asset={null}
+              category={category}
+              machines={machines}
               services={services}
               availability={availability}
               serialStates={serialStates}

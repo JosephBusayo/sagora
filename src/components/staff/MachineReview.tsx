@@ -1,4 +1,5 @@
 import { PendingButton } from "@/components/app/PendingButton";
+import { categoryOf } from "@/lib/catalogue";
 import { describeSpecs } from "@/lib/specs";
 import { SERVICES } from "@/lib/business";
 import { reviewEquipmentAction } from "@/app/(platform)/staff/actions";
@@ -22,6 +23,9 @@ const serviceNames = (ids: string[]) => ids.map((s) => SERVICES.find((x) => x.id
 export function MachineReview({ machine, showBusiness }: { machine: ReviewItem; showBusiness?: boolean }) {
   const m = machine;
   const facts = [
+    // Which list it is on, so a reviewer knows whether they are looking at a machine or the
+    // equipment that goes on one (design note, 8 Dec 2026).
+    categoryOf(m.kind) === "equipment" ? "Equipment" : "Machine",
     m.variant || m.kindLabel,
     m.variant ? m.kindLabel : null,
     m.identifier ? `serial ${m.identifier}` : "no serial given",

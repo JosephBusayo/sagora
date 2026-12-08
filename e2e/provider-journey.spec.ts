@@ -131,7 +131,7 @@ test("a new provider gets from sign-up to submitted on a phone", async ({ page }
   await modal.getByRole("button", { name: "Continue" }).click();
   await modal.getByRole("button", { name: "Add machine" }).click();
   await expect(modal).toHaveCount(0, { timeout: 10000 });
-  await expect(page.locator(".setup__machines")).toContainText("Kubota");
+  await expect(page.locator(".setup__machines").first()).toContainText("Kubota");
 
   // Back where it was: step two, not step one.
   await expect(page.getByRole("heading", { name: "What you do" })).toBeVisible();

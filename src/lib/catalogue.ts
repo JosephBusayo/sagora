@@ -496,3 +496,42 @@ export function attachmentGroupsFor(kind: string): { label: string; kinds: strin
     { label: "Other implements", kinds: fits.filter((k) => !live.has(k.id)).map((k) => k.id) },
   ].filter((g) => g.kinds.length > 0);
 }
+
+/* ------------------------------------------------------- machines and equipment */
+
+/**
+ * Machines and equipment as two lists (design note, approved by Joseph on 8 Dec 2026).
+ *
+ * The split is read from the kind, not stored: an item is **equipment** when it belongs to the
+ * implement family (no engine of its own, goes on the back of something), and a **machine**
+ * otherwise. The catch-alls ("Machine", "Other attachment") stay with the machines, so nothing
+ * already registered moves out of sight. No migration: a second column would be a second copy
+ * of a fact the catalogue already holds.
+ */
+export type AssetCategory = "machine" | "equipment";
+export const categoryOf = (kind: string): AssetCategory => (familyOf(kind) === "implement" ? "equipment" : "machine");
+
+/** The machine families the Add machine form offers: everything but the implements. */
+export const MACHINE_ONLY_FAMILIES = MACHINE_FAMILIES.filter((f) => f.id !== "implement");
+
+/**
+ * The implement list, grouped the way it reads to a farmer: what the work is for.
+ * Built from the implement family, so a kind added to the catalogue lands in a group rather than
+ * nowhere — anything unplaced falls into the last group.
+ */
+const EQUIPMENT_GROUP_KINDS: { label: string; kinds: readonly string[] }[] = [
+  { label: "Soil", kinds: ["plough", "harrow", "cultivator", "rotavator", "subsoiler", "ridger", "leveller", "puddler"] },
+  { label: "Planting", kinds: ["seed_drill", "planter"] },
+  { label: "Crop care", kinds: ["spreader", "sprayer", "weeder", "slasher"] },
+  { label: "Harvest and after", kinds: ["baler"] },
+  { label: "Moving things", kinds: ["trailer", "loader", "auger"] },
+];
+
+export function equipmentGroups(): { label: string; types: MachineType[] }[] {
+  const all = typesFor("implement");
+  const placed = new Set(EQUIPMENT_GROUP_KINDS.flatMap((g) => g.kinds));
+  const groups = EQUIPMENT_GROUP_KINDS.map((g) => ({ label: g.label, types: all.filter((t) => g.kinds.includes(t.kind)) }));
+  const rest = all.filter((t) => !placed.has(t.kind));
+  if (rest.length) groups[groups.length - 1].types.push(...rest);
+  return groups.filter((g) => g.types.length > 0);
+}

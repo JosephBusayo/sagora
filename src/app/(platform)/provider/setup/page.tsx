@@ -14,6 +14,7 @@ import { randomUUID } from "node:crypto";
 import { AVAILABILITY, SERIAL_STATES, listAssets, kindLabel } from "@/lib/equipment";
 import { offerableServices } from "@/lib/pairing";
 import { MachinesStep } from "@/components/setup/MachinesStep";
+import { categoryOf } from "@/lib/catalogue";
 import Link from "next/link";
 import { ModalShell } from "@/components/app/ModalShell";
 import { DestinationForm } from "@/components/payments/DestinationForm";
@@ -104,7 +105,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
             })}
             businessTypes={offeredBusinessTypes().map((t) => ({ id: t.id, label: t.label }))}
             pricingBases={PRICING_BASES}
-            machineCount={assets.length}
+            machineCount={assets.filter((a) => categoryOf(a.kind) === "machine").length}
             documents={
               <DocumentsSection docs={docs.map((d) => ({ id: d.id, kind: d.kind, kindLabel: documentKindLabel(d.kind), fileName: d.fileName }))} />
             }
@@ -126,13 +127,21 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ p
               </section>
             }
             machines={
-              <MachinesStep
-                machines={assets.map((a) => ({ id: a.id, name: a.name, kindLabel: kindLabel(a.kind), variant: a.variant }))}
-                services={SERVICES.map((x) => ({ id: x.id, label: x.label }))}
-                availability={AVAILABILITY.map((a) => ({ ...a }))}
-                serialStates={SERIAL_STATES.map((x) => ({ ...x }))}
-                submissionKey={randomUUID()}
-              />
+              <>
+                {(["machine", "equipment"] as const).map((category) => (
+                  <MachinesStep
+                    key={category}
+                    category={category}
+                    items={assets.filter((a) => categoryOf(a.kind) === category)
+                      .map((a) => ({ id: a.id, name: a.name, kindLabel: kindLabel(a.kind), variant: a.variant }))}
+                    machines={assets.filter((a) => categoryOf(a.kind) === "machine").map((a) => ({ id: a.id, name: a.name, kind: a.kind }))}
+                    services={SERVICES.map((x) => ({ id: x.id, label: x.label }))}
+                    availability={AVAILABILITY.map((a) => ({ ...a }))}
+                    serialStates={SERIAL_STATES.map((x) => ({ ...x }))}
+                    submissionKey={randomUUID()}
+                  />
+                ))}
+              </>
             }
           />
           </>

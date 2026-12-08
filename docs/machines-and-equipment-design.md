@@ -1,6 +1,6 @@
 # Machines and equipment: two lists, one register
 
-**Design note for Joseph's yes. Nothing in this note has been built yet.** 8 December 2026.
+**Approved by Joseph and built, 8 December 2026.** See "As built" at the end.
 
 Joseph asked for providers to register **machines** (tractor, combine harvester and the like)
 separately from **equipment** (the implements and attachments that go on them). Karim said the same
@@ -68,3 +68,36 @@ the designer) confirms:
 ## The question for Joseph
 
 **Build it this way, with no migration?** If yes, it is built as its own commit, after this release.
+
+## As built (8 December 2026)
+
+Joseph approved the design. Built as proposed, with no migration. Where the wording questions
+above were answered:
+
+1. **Page name: kept as "My Machines".** That is the name Joseph chose on 25 November, and the
+   menu, the crumb and the page title all use it. This note's "Now: Equipment" column was out of
+   date. The two tabs sit inside the page. Renaming the page is a one-line change if wanted.
+2. **Tabs: "Machines" and "Equipment".** `?list=equipment` opens the second tab.
+3. **Second button: "Add equipment".**
+4. **"Which machines can pull or carry it?" is asked when adding equipment.** Each machine
+   ticked is recorded as a pairing that needs checking, for each service the equipment is
+   registered for. It is never recorded as compatible, and no decider is named: the existing
+   pairing screen is still where it is judged.
+
+Also in this change:
+
+- Setup step two has **Your machines** and then **Your equipment** (optional). The application
+  needs at least one machine; equipment alone no longer counts.
+- The quote form lists machines first, then **With which equipment**. That list offers only
+  equipment that can be hitched to a machine that has been ticked.
+- Staff review cards start with "Machine" or "Equipment".
+
+**Copy written here without a design**, for Joseph or the designer to confirm:
+
+- the empty Equipment tab;
+- the setup equipment helper;
+- the pairing helper lines;
+- "Choose a machine first…" in the quote form.
+
+Code: `categoryOf`, `MACHINE_ONLY_FAMILIES` and `equipmentGroups` in `src/lib/catalogue.ts`;
+`proposePairings` in `src/lib/pairing.ts`. Test: `e2e/equipment.spec.ts`.

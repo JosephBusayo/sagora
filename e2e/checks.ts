@@ -51,9 +51,15 @@ export const PLOUGHING_KIT: MachineSpec[] = [
  * option of any choice on both.
  */
 export async function addMachine(page: Page, m: MachineSpec): Promise<void> {
-  await page.getByRole("button", { name: "Add machine" }).first().click();
-  const d = page.getByRole("dialog", { name: "Add machine" });
-  await d.locator("select[name=machineFamily]").selectOption(m.family);
+  // Implements are equipment, a list of their own with its own button (8 Dec 2026). On the
+  // register that button is on the Equipment tab; on setup it has its own section.
+  const equipment = m.family === "implement";
+  const title = equipment ? "Add equipment" : "Add machine";
+  const tab = page.getByRole("tab", { name: equipment ? "Equipment" : "Machines", exact: true });
+  if (await tab.count()) await tab.click();
+  await page.getByRole("button", { name: title }).first().click();
+  const d = page.getByRole("dialog", { name: title });
+  if (!equipment) await d.locator("select[name=machineFamily]").selectOption(m.family);
   const type = d.locator("select[name=machineType]");
   const options = await type.locator("option").evaluateAll((os) => os.map((o) => ({ v: (o as HTMLOptionElement).value, t: o.textContent ?? "" })));
   const pick = options.find((o) => o.v && (!m.type || m.type.test(o.t))) ?? options.find((o) => o.v);
@@ -77,7 +83,7 @@ export async function addMachine(page: Page, m: MachineSpec): Promise<void> {
     }
   }
   await d.getByRole("button", { name: "Continue" }).click();
-  await d.getByRole("button", { name: "Add machine" }).click();
+  await d.getByRole("button", { name: title }).click();
   await d.waitFor({ state: "detached", timeout: 15000 });
 }
 
@@ -221,8 +227,9 @@ export async function sendQuote(d: Locator, opts: { total?: string; rate?: strin
   await d.getByRole("button", { name: "Continue" }).click();
   const machines = d.locator("input[name=assetIds]");
   // Every machine offered: a service such as ploughing needs a tractor and the plough together.
+  // Twice, because equipment is only listed once a machine it fits has been ticked.
   if (!(await d.locator("input[name=assetIds]:checked").count())) {
-    for (const m of await machines.all()) await m.check();
+    for (let pass = 0; pass < 2; pass++) for (const m of await machines.all()) await m.check();
   }
   const operator = d.getByLabel("Operator who will do the work");
   if (!(await operator.inputValue())) await operator.selectOption({ index: 1 });

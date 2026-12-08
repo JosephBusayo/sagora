@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { db } from "./db";
 import { audit } from "./business";
 import { getSetting } from "./follow-ups";
-import { article, canPower, implementKindsFor, isSelfContainedFor, kindLabelOf, kitFor, kitSentence, serviceLabelOf } from "./catalogue";
+import { article, canPower, implementKindsFor, isSelfContainedFor, kindLabelOf, kitFor, kitSentence, mountsOn, serviceLabelOf } from "./catalogue";
 import { listAssets, unavailableReason, type Asset } from "./equipment";
 
 /**
@@ -96,6 +96,43 @@ export async function savePairing(businessId: string, actorId: string, input: Pa
     actorId, now, now, now);
   await audit(actorId, "pairing.recorded", `${input.machineId}:${input.implementId}`, `${input.service} ${input.verdict}`);
   return true;
+}
+
+/**
+ * The machines a provider named when registering a piece of equipment ("Which machines can pull
+ * or carry it?", design note of 8 Dec 2026).
+ *
+ * Recorded as **Needs checking**, never as compatible: the provider is saying which machines it
+ * goes on, which is a claim, and the handover forbids treating a claim of type as an engineering
+ * approval. Nobody's name goes on it as the decider. An existing judgement on the same pair is
+ * left as it is. Only the services the equipment was registered for, and only machines of this
+ * business that it can physically be hitched to, are recorded. Returns how many were added.
+ */
+export async function proposePairings(
+  businessId: string, actorId: string, implementId: string, machineIds: readonly string[],
+): Promise<number> {
+  if (machineIds.length === 0) return 0;
+  const implement = await db.get(`SELECT kind, services FROM equipment WHERE id=? AND business_id=?`, implementId, businessId) as
+    { kind: string; services: string } | undefined;
+  if (!implement) return 0;
+  const services = String(implement.services ?? "").split(",").filter(Boolean);
+  const now = new Date().toISOString();
+  let added = 0;
+  for (const machineId of new Set(machineIds)) {
+    if (machineId === implementId) continue;
+    const machine = await db.get(`SELECT kind FROM equipment WHERE id=? AND business_id=?`, machineId, businessId) as { kind: string } | undefined;
+    if (!machine || !mountsOn(implement.kind, machine.kind)) continue;
+    for (const service of services) {
+      const res = await db.run(`INSERT INTO asset_pairing (id, business_id, machine_id, implement_id, service, verdict, basis,
+           decided_by, decided_at, created_at, updated_at)
+         VALUES (?,?,?,?,?,'checking','Named by the provider when registering the equipment','','',?,?)
+         ON CONFLICT (machine_id, implement_id, service) DO NOTHING`,
+        randomUUID(), businessId, machineId, implementId, service, now, now);
+      added += res.changes;
+    }
+  }
+  if (added) await audit(actorId, "pairing.proposed", implementId, `${added} to check`);
+  return added;
 }
 
 /**

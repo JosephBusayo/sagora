@@ -8,7 +8,7 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Field } from "@/components/auth/Field";
 import { specsFor } from "@/lib/specs";
-import { MACHINE_FAMILIES, attachmentGroupsFor, familyOf, kindLabelOf, typesFor } from "@/lib/catalogue";
+import { MACHINE_ONLY_FAMILIES, attachmentGroupsFor, categoryOf, equipmentGroups, familyOf, kindLabelOf, mountsOn, typesFor, type AssetCategory } from "@/lib/catalogue";
 import { saveAsset } from "@/app/(platform)/provider/(app)/equipment/actions";
 import type { FormState } from "@/lib/auth-flows";
 import type { AssetView } from "./EquipmentList";
@@ -23,7 +23,7 @@ type Option = { id: string; label: string };
 const STEP_OF: Record<string, number> = {
   kind: 0, variant: 0, brand: 0, model: 0, year: 0, identifier: 0, serialStatus: 0, assetRef: 0,
   ownership: 0, notes: 0, lessor: 0, leaseFrom: 0, leaseTo: 0, leaseNotes: 0,
-  horsepower: 1, implements: 1, services: 1, attachments: 1, location: 1, custodian: 1,
+  horsepower: 1, implements: 1, services: 1, attachments: 1, pairWith: 1, location: 1, custodian: 1,
   availability: 2, photo: 2, photo2: 2, condition: 2, conditionNote: 2,
 };
 
@@ -71,8 +71,16 @@ function Chips({ name, legend, options, checked, type, error }: {
  * one form: the steps only show and hide fields, so nothing typed is lost moving between them,
  * and the server checks everything once at the end.
  */
-export function AssetModal({ asset, services, availability, serialStates, submissionKey, onClose }: {
-  asset: AssetView | null; services: Option[]; availability: Option[];
+export function AssetModal({ asset, category: asked = "machine", machines = [], services, availability, serialStates, submissionKey, onClose }: {
+  asset: AssetView | null;
+  /**
+   * Which list a new item goes on. Machines and equipment are two lists (design note, 8 Dec
+   * 2026); an existing item's list is read from its kind, so this only matters when adding.
+   */
+  category?: AssetCategory;
+  /** The provider's machines, so new equipment can say which of them can pull or carry it. */
+  machines?: readonly { id: string; name: string; kind: string }[];
+  services: Option[]; availability: Option[];
   /** Passed in rather than imported: lib/equipment is server-only and this is a client component. */
   serialStates: Option[];
   /**
@@ -92,7 +100,10 @@ export function AssetModal({ asset, services, availability, serialStates, submis
   // this is, then which type of that machine — and the type is what decides the kind underneath,
   // so a combine and a reaper are two answers about a harvester rather than two separate things
   // to own. Which specifications to ask for, and what can be hitched to it, both follow the kind.
-  const [family, setFamily] = useState(asset ? familyOf(asset.kind) : "");
+  const category: AssetCategory = asset ? categoryOf(asset.kind) : asked;
+  const isEquipment = category === "equipment";
+  const noun = isEquipment ? "equipment" : "machine";
+  const [family, setFamily] = useState(asset ? familyOf(asset.kind) : isEquipment ? "implement" : "");
   const [kind, setKind] = useState(asset?.kind ?? "");
   const [variant, setVariant] = useState(asset?.variant ?? "");
   const types = typesFor(family);
@@ -135,7 +146,7 @@ export function AssetModal({ asset, services, availability, serialStates, submis
   });
   const missingSpec = (fd: FormData) => {
     const spec = specsFor(kind).find((s) => s.critical && !String(fd.get(`spec_${s.id}`) ?? "").trim());
-    return spec ? `Enter the ${spec.label.toLowerCase()}: without it this machine cannot be put on a job` : "";
+    return spec ? `Enter the ${spec.label.toLowerCase()}: without it this ${noun} cannot be put on a job` : "";
   };
 
   const shown = steps.shown;
@@ -152,7 +163,11 @@ export function AssetModal({ asset, services, availability, serialStates, submis
    * megabytes in total, so saving one would evict the text that matters. The picker keeps its own
    * selection while the window is open, which covers the reload case for everything but the file.
    */
-  const draftKey = editing ? null : "sagora:equipment-draft";
+  // One draft per list, so a half-typed plough never turns up in Add machine.
+  const draftKey = editing ? null : isEquipment ? "sagora:implement-draft" : "sagora:equipment-draft";
+  // Equipment names the machines it goes on. Only machines it can physically be hitched to are
+  // offered; whether this plough suits that tractor is still judged per service, later.
+  const pullers = isEquipment && kind ? machines.filter((m) => mountsOn(kind, m.kind)) : [];
   useEffect(() => {
     if (draftKey && form.current) restoreDraft(draftKey, form.current);
     // Runs again as the step and the kind change, because that is when the fields that depend on
@@ -171,20 +186,44 @@ export function AssetModal({ asset, services, availability, serialStates, submis
       <div className="modal modal--asset" role="dialog" aria-modal="true" aria-labelledby="asset-title" ref={ref}>
         <ModalClose onClose={onClose} />
         <div className="modal__head modal__head--center">
-          <h2 id="asset-title">{editing ? "Edit details" : "Add machine"}</h2>
-          <p>{editing ? "Edit details about your machine" : "Tell us about your machine"}</p>
+          <h2 id="asset-title">{editing ? "Edit details" : isEquipment ? "Add equipment" : "Add machine"}</h2>
+          <p>{editing ? `Edit details about your ${noun}` : `Tell us about your ${noun}`}</p>
         </div>
         <form ref={form} action={action} className="form-soft"
           // Every keystroke and every chip, rather than only on moving between steps: the provider
           // who loses signal mid-field is the one this is for.
           onInput={remember} onChange={remember}>
-          <CheckFirst title="Check the machine details" action={editing ? "Save changes" : "Add machine"} />
+          <CheckFirst title={`Check the ${noun} details`} action={editing ? "Save changes" : isEquipment ? "Add equipment" : "Add machine"} />
           {asset ? <input type="hidden" name="id" value={asset.id} /> : null}
           {!asset && submissionKey ? <input type="hidden" name="submissionKey" value={submissionKey} /> : null}
           {asset ? <input type="hidden" name="ownership" value={asset.ownership} /> : null}
           {asset ? <input type="hidden" name="notes" value={asset.notes} /> : null}
 
           <div className="form-step" hidden={!shown(0)}>
+            {isEquipment ? (
+              /* Equipment is one question, grouped by what the work is for: there is no family to
+                 choose first, because every piece of equipment is an implement. */
+              <div className={`field${e.kind || e.variant ? " field--invalid" : ""}`}>
+                <label className="field__label" htmlFor="a-type">What equipment is it?</label>
+                <div className="field__box">
+                  <select id="a-type" name="machineType" className="field__input" value={typeValue}
+                    onChange={(ev) => {
+                      const [k, ...rest] = ev.target.value.split("|");
+                      setKind(k);
+                      setVariant(rest.join("|"));
+                    }}>
+                    <option value="">Select equipment</option>
+                    {equipmentGroups().map((g) => (
+                      <optgroup key={g.label} label={g.label}>
+                        {g.types.map((t) => <option key={`${t.kind}|${t.variant}`} value={`${t.kind}|${t.variant}`}>{t.label}</option>)}
+                      </optgroup>
+                    ))}
+                  </select>
+                </div>
+                {e.kind ? <p className="field__error">{e.kind}</p> : null}
+                {e.variant ? <p className="field__error">{e.variant}</p> : null}
+              </div>
+            ) : (
             <div className="field">
               <label className="field__label" htmlFor="a-family">What machine is it?</label>
               <div className="field__box">
@@ -193,14 +232,18 @@ export function AssetModal({ asset, services, availability, serialStates, submis
                 <select id="a-family" name="machineFamily" className="field__input" value={family}
                   onChange={(ev) => { setFamily(ev.target.value); setKind(""); setVariant(""); }}>
                   <option value="">Select a machine</option>
-                  {MACHINE_FAMILIES.map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
+                  {/* An item registered before the split as an implement keeps its family here,
+                      so editing it still shows what it is. */}
+                  {(family === "implement" ? [{ id: "implement", label: "Implement or attachment" }, ...MACHINE_ONLY_FAMILIES] : MACHINE_ONLY_FAMILIES)
+                    .map((f) => <option key={f.id} value={f.id}>{f.label}</option>)}
                 </select>
               </div>
             </div>
+            )}
 
             {/* The type within that machine: a tracked combine, a reaper-binder, a 3-disc plough.
                 It carries the kind and the size together, because one decides the other. */}
-            {family ? (
+            {family && !isEquipment ? (
               <div className={`field${e.kind || e.variant ? " field--invalid" : ""}`}>
                 <label className="field__label" htmlFor="a-type">
                   {family === "implement" ? "Which implement is it?" : "Which type?"}
@@ -329,6 +372,32 @@ export function AssetModal({ asset, services, availability, serialStates, submis
                 ))}
               </fieldset>
             ) : null}
+            {isEquipment && !editing && kind ? (
+              <fieldset className="field asset-attachments">
+                <legend className="field__label">Which machines can pull or carry it?</legend>
+                {pullers.length > 0 ? (
+                  <>
+                    <div className="setup__checks">
+                      {pullers.map((m) => (
+                        <label key={m.id} className="setup__check">
+                          <input type="checkbox" name="pairWith" value={m.id} />
+                          <span>{m.name}</span>
+                        </label>
+                      ))}
+                    </div>
+                    <p className="field__helper">
+                      Sagora records each one as needing a check, not as approved: whether it fits that
+                      machine is confirmed per service before it goes on a job.
+                    </p>
+                  </>
+                ) : (
+                  <p className="field__helper">
+                    None of your machines can take this yet. You can still add it, and pair it with a
+                    machine once that machine is on your register.
+                  </p>
+                )}
+              </fieldset>
+            ) : null}
             <Chips name="services" legend="Services" type="checkbox" options={services}
               checked={(v.services ?? asset?.services.join(",") ?? "").split(",").filter(Boolean)} error={e.services} />
 
@@ -378,7 +447,7 @@ export function AssetModal({ asset, services, availability, serialStates, submis
             <MachinePhotos
               names={["photo", "photo2"]}
               current={[asset?.photo ?? null, asset?.gallery?.[0]?.src ?? null]}
-              label={editing ? "Photos (optional)" : "Photos of your machine"}
+              label={editing ? "Photos (optional)" : `Photos of your ${noun}`}
               helper="One of the whole machine and one of the plate or the implement on the back is plenty. Sagora's reviewer sees both."
             />
             {e.photo ? <p className="field__error">{e.photo}</p> : null}
@@ -402,7 +471,7 @@ export function AssetModal({ asset, services, availability, serialStates, submis
               {step > 0 && !editing ? "Back" : "Cancel"}
             </button>
             {editing || step === 2
-              ? <Submit label={editing ? "Save changes" : "Add machine"} />
+              ? <Submit label={editing ? "Save changes" : isEquipment ? "Add equipment" : "Add machine"} />
               : <button type="button" className="button" onClick={next}>Continue</button>}
           </div>
         </form>

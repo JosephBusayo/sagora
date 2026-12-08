@@ -57,6 +57,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
   const assets = quotable.map((a) => ({
     id: a.id,
     name: a.name,
+    kind: a.kind,
     // What tells two machines apart, in the order a provider would say it.
     detail: [kindLabel(a.kind), [a.brand, a.model].filter(Boolean).join(" "), a.horsepower ? `${a.horsepower} hp` : "", a.identifier]
       .filter(Boolean).join(" · "),

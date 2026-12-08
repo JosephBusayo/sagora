@@ -11,6 +11,7 @@ import { Field } from "@/components/auth/Field";
 import { sendQuoteAction } from "@/app/(platform)/provider/(app)/requests/quote-actions";
 import type { FormState } from "@/lib/auth-flows";
 import { ZONE } from "@/lib/zone";
+import { categoryOf, mountsOn } from "@/lib/catalogue";
 
 export type MyQuote = {
   version: number;
@@ -50,7 +51,7 @@ export type QuotableStage = {
 };
 
 /** One of the provider's machines, as the quote form offers it. */
-export type QuotableAsset = { id: string; name: string; detail: string };
+export type QuotableAsset = { id: string; name: string; detail: string; kind: string };
 /** Somebody on the team who can actually be committed to the dates. */
 export type QuotableOperator = { id: string; name: string; detail: string };
 
@@ -164,6 +165,13 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
   const locked = existing && (existing.status === "accepted" || existing.status === "not_selected");
   // A rejected post hands back the ids it had; otherwise start from the quote being replaced.
   const chosen = new Set(v.assetIds !== undefined ? v.assetIds.split(",").filter(Boolean) : existing?.assetIds ?? []);
+  // Machines first, then the equipment that goes on them (design note, 8 Dec 2026): equipment
+  // is offered only once a machine that can pull or carry it has been chosen.
+  const machineAssets = assets.filter((a) => categoryOf(a.kind) === "machine");
+  const equipmentAssets = assets.filter((a) => categoryOf(a.kind) === "equipment");
+  const [machinesOn, setMachinesOn] = useState<string[]>(() => machineAssets.filter((a) => chosen.has(a.id)).map((a) => a.id));
+  const chosenKinds = machineAssets.filter((a) => machinesOn.includes(a.id)).map((a) => a.kind);
+  const fitting = equipmentAssets.filter((a) => chosenKinds.some((k) => mountsOn(a.kind, k)));
   const pack = stages.length > 1;
 
   // What the price covers, as two ticks. A quote sent before this change carries a sentence in
@@ -366,10 +374,14 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
           </p>
         ) : (
           <ul className="quote-assets__list">
-            {assets.map((a) => (
+            {machineAssets.map((a) => (
               <li key={a.id}>
                 <label className="readiness__item">
-                  <input type="checkbox" name="assetIds" value={a.id} defaultChecked={chosen.has(a.id)} />
+                  <input type="checkbox" name="assetIds" value={a.id} defaultChecked={chosen.has(a.id)}
+                    onChange={(ev) => {
+                      const on = ev.target.checked;
+                      setMachinesOn((cur) => (on ? [...cur, a.id] : cur.filter((x) => x !== a.id)));
+                    }} />
                   <span>
                     <strong>{a.name}</strong>
                     {a.detail ? <span className="field__helper">{a.detail}</span> : null}
@@ -379,6 +391,30 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
             ))}
           </ul>
         )}
+        {equipmentAssets.length > 0 ? (
+          <>
+            <p className="field__label">With which equipment</p>
+            {fitting.length > 0 ? (
+              <ul className="quote-assets__list">
+                {fitting.map((a) => (
+                  <li key={a.id}>
+                    <label className="readiness__item">
+                      <input type="checkbox" name="assetIds" value={a.id} defaultChecked={chosen.has(a.id)} />
+                      <span>
+                        <strong>{a.name}</strong>
+                        {a.detail ? <span className="field__helper">{a.detail}</span> : null}
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="field__helper">
+                {machinesOn.length ? "None of your equipment goes on the machines you chose." : "Choose a machine first, and the equipment that goes on it is listed here."}
+              </p>
+            )}
+          </>
+        ) : null}
         {e.assetIds ? <p className="field__error">{e.assetIds}</p> : (
           <p className="field__helper">
             Sending this quote reserves what you pick here, for these dates, until the quote expires. You cannot

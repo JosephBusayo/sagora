@@ -1,5 +1,6 @@
 "use server";
 
+import { categoryOf } from "@/lib/catalogue";
 import { destinationFor } from "@/lib/settlement";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
@@ -90,7 +91,8 @@ export async function saveSetup(_prev: FormState, fd: FormData): Promise<FormSta
     // posted straight to the action. Karim, 28 Nov 2026.
     if (own) {
       const assets = await listAssets(own.id);
-      if (assets.length === 0) {
+      // A machine, not just equipment: a plough with nothing to pull it does no work.
+      if (!assets.some((a) => categoryOf(a.kind) === "machine")) {
         fieldErrors.machines = "Add at least one machine before sending this for review.";
       } else if (raw.services.length > 0) {
         const ready = new Set(

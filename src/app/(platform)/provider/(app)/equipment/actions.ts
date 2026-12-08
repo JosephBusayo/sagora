@@ -164,6 +164,12 @@ export async function saveAsset(_prev: FormState, fd: FormData): Promise<FormSta
     // The form's own key, so a retry on a bad connection finds the machine it already made rather
     // than adding a second one (A16).
     savedId = (await addAsset(business.id, user.id, { ...input, submissionKey: str(fd, "submissionKey") || null })).id;
+    // New equipment names the machines it goes on. Recorded as needing a check, not approved.
+    const pairWith = fd.getAll("pairWith").map(String).filter(Boolean);
+    if (pairWith.length) {
+      const { proposePairings } = await import("@/lib/pairing");
+      await proposePairings(business.id, user.id, savedId, pairWith);
+    }
   }
   if (photo) await setPhoto(business.id, user.id, savedId, photo);
   // The second of the two (Joseph, 25 Nov 2026: "a maximum of two images per machine"). The

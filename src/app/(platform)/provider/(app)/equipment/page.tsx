@@ -20,7 +20,8 @@ import { EquipmentList, type AssetView } from "@/components/equipment/EquipmentL
 export const metadata: Metadata = { title: "My Machines" };
 export const dynamic = "force-dynamic";
 
-export default async function Page() {
+export default async function Page({ searchParams }: { searchParams: Promise<{ list?: string }> }) {
+  const { list } = await searchParams;
   const { user, business, permission } = await requireWorkspace();
   // What this business can actually do, worked out from the register rather than from what they
   // ticked on their profile. "Readiness still needs a fresh date-specific capacity check before
@@ -144,6 +145,7 @@ export default async function Page() {
         otherProviders={otherProviders}
         submissionKey={randomUUID()}
         canEdit={permission !== "view_jobs"}
+        initialList={list === "equipment" ? "equipment" : "machine"}
       />
     </Shell>
   );
