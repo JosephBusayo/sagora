@@ -1,6 +1,9 @@
 import type { MetadataRoute } from "next";
 import { siteUrl } from "@/lib/site";
 
+// Read when asked, not when built, so it always names the address the site is actually on.
+export const dynamic = "force-dynamic";
+
 /** The pages worth finding from a search. Everything else needs a sign-in. */
 export default function sitemap(): MetadataRoute.Sitemap {
   const base = siteUrl();

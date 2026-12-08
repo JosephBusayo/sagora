@@ -1,6 +1,9 @@
 import type { MetadataRoute } from "next";
 import { siteUrl } from "@/lib/site";
 
+// Read when asked, not when built, so it always names the address the site is actually on.
+export const dynamic = "force-dynamic";
+
 /**
  * What search engines and AI crawlers may read. The public pages, yes; every signed-in workspace,
  * the staff screens, the API and personal links (tracking codes, invitations, payment pages), no.
@@ -16,6 +19,5 @@ export default function robots(): MetadataRoute.Robots {
       disallow: ["/api/", "/staff/", "/farmer/", "/provider/", "/p/", "/request/track", "/request/find"],
     },
     sitemap: `${base}/sitemap.xml`,
-    host: base,
   };
 }
