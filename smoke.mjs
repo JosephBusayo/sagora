@@ -36,8 +36,8 @@ function mails(email) {
 }
 async function code(email) {
   for (let i = 0; i < 80; i++) {
-    const m = mails(email).filter((x) => /code is \d{7}/.test(x.text));
-    if (m.length) return m[m.length - 1].text.match(/code is (\d{7})/)[1];
+    const m = mails(email).filter((x) => /code is \d{6}/.test(x.text));
+    if (m.length) return m[m.length - 1].text.match(/code is (\d{6})/)[1];
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`no verification email arrived for ${email}`);
@@ -398,7 +398,7 @@ await step("Both sides see the same events in their notifications", f.page, asyn
 await step("A verification code never appears in the notification list", f.page, async () => {
   await f.page.goto("/farmer/notifications");
   const text = await f.page.locator("main").innerText();
-  if (/\bcode is \d{7}\b/.test(text)) throw new Error("a one-time code is on screen");
+  if (/\bcode is \d{6}\b/.test(text)) throw new Error("a one-time code is on screen");
   if (/verification/i.test(text)) throw new Error("a verification email is in the list");
 });
 await step("The provider dashboard counts real work, not invented numbers", p.page, async () => {

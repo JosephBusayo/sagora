@@ -120,7 +120,7 @@ export function DestinationForm({ initial, cancelHref, changing, action = saveDe
                   <div className={`field${e.bank ? " field--invalid" : ""}`}>
                     <label className="field__label" htmlFor="payout-bank">Bank name</label>
                     <div className="field__box">
-                      <select id="payout-bank" name="bank" className="field__input" defaultValue={v.bank ?? initial.bank}>
+                      <select key={v.bank ?? initial.bank} id="payout-bank" name="bank" className="field__input" defaultValue={v.bank ?? initial.bank}>
                         <option value="">Select a bank</option>
                         {banks.map((b) => <option key={b} value={b}>{b}</option>)}
                       </select>
@@ -138,7 +138,7 @@ export function DestinationForm({ initial, cancelHref, changing, action = saveDe
                   <div className={`field${e.network ? " field--invalid" : ""}`}>
                     <label className="field__label" htmlFor="payout-network">Mobile money network</label>
                     <div className="field__box">
-                      <select id="payout-network" name="network" className="field__input"
+                      <select key={v.network ?? initial.network} id="payout-network" name="network" className="field__input"
                         defaultValue={v.network ?? (initial.method === "mobile_money" ? initial.network : "")}>
                         <option value="">Select a network</option>
                         {NETWORKS.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}

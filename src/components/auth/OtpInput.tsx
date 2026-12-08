@@ -14,7 +14,7 @@ type Props = {
 };
 
 /**
- * Seven-box one-time code input (matches the design).
+ * One-time code input, one box per digit (OTP_LENGTH_PUBLIC for emailed codes).
  * The boxes feed one hidden field named "code". With JavaScript off, the boxes are
  * hidden and a plain text field named "codeFallback" is shown instead.
  */

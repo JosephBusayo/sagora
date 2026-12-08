@@ -25,7 +25,7 @@ export function InviteStaffForm() {
       <div className="field">
         <label className="field__label" htmlFor="staff-role">Role</label>
         <div className="field__box">
-          <select id="staff-role" name="role" className="field__input" defaultValue={v.role ?? "staff"}>
+          <select key={v.role ?? "staff"} id="staff-role" name="role" className="field__input" defaultValue={v.role ?? "staff"}>
             <option value="staff">Staff</option>
             <option value="admin">Admin (can also add and remove staff)</option>
           </select>

@@ -55,10 +55,10 @@ function Choice({ name, label, options, value, error, hint }: {
     <div className={`field${error ? " field--invalid" : ""}`}>
       <label className="field__label" htmlFor={`s-${name}`}>
         {label}
-        {hint ? <Hint htmlFor={`s-${name}`} label={`What ${label.toLowerCase()} means`}>{hint}</Hint> : null}
+        {hint ? <Hint htmlFor={`s-${name}`} label={`Help: ${label}`}>{hint}</Hint> : null}
       </label>
       <div className="field__box">
-        <select id={`s-${name}`} name={name} className="field__input" defaultValue={value} aria-invalid={error ? true : undefined}>
+        <select key={value} id={`s-${name}`} name={name} className="field__input" defaultValue={value} aria-invalid={error ? true : undefined}>
           <option value="">Select</option>
           {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
         </select>
@@ -136,7 +136,7 @@ export function SetupForm({
         <div className={`field${e.district ? " field--invalid" : ""}`}>
           <label className="field__label" htmlFor={districtId}>District your office is in</label>
           <div className="field__box">
-            <select id={districtId} name="district" className="field__input" defaultValue={val("district")} aria-invalid={e.district ? true : undefined}>
+            <select key={val("district")} id={districtId} name="district" className="field__input" defaultValue={val("district")} aria-invalid={e.district ? true : undefined}>
               <option value="">Select a district</option>
               {districts.map((d) => <option key={d} value={d}>{d}</option>)}
             </select>

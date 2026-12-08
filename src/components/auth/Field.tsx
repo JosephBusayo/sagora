@@ -69,7 +69,7 @@ export function Field({
       <label className="field__label" htmlFor={id}>
         {label}
         {!required && !/optional/i.test(label) ? " (optional)" : null}
-        {hint ? <Hint htmlFor={id} label={`What ${label.toLowerCase()} means`}>{hint}</Hint> : null}
+        {hint ? <Hint htmlFor={id} label={`Help: ${label}`}>{hint}</Hint> : null}
       </label>
       <div className="field__box">
         {icon ? <span className="field__icon" aria-hidden="true"><Icon name={icon} size={18} /></span> : null}

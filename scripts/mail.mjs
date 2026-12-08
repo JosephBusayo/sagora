@@ -47,7 +47,7 @@ const shown = mine.slice(-count).reverse();
 console.log(`${shown.length} most recent of ${mine.length}${who ? ` to ${who}` : ""}:\n`);
 
 for (const m of shown) {
-  const code = /\b(\d{7})\b/.exec(String(m.text))?.[1];
+  const code = /\b(\d{6})\b/.exec(String(m.text))?.[1];
   const link = /(https?:\/\/\S+)/.exec(String(m.text))?.[1];
 
   console.log("─".repeat(72));
