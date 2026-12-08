@@ -8,7 +8,12 @@ import { signedInFarmer } from "@/lib/session";
 import { voiceIntakeConfigured } from "@/lib/voice-intake";
 import { nudge } from "@/lib/outbox";
 
-export const metadata: Metadata = { title: "Make a quick request" };
+// The description is the page's own line, with where Sagora works, for search results.
+export const metadata: Metadata = {
+  title: "Make a quick request",
+  description: "Ask for ploughing, planting or harvesting in Sierra Leone. Just say what you want in a voice note or fill in a short form.",
+  alternates: { canonical: "/request" },
+};
 export const dynamic = "force-dynamic";
 /** The voice note is transcribed by a server action posted to this route, and Gemini gives itself
  * 45 seconds. This caps the request a little above that: without it the platform default let a

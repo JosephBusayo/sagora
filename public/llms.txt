@@ -1,0 +1,20 @@
+# Sagora
+
+> Sagora connects farmers with agricultural service providers for ploughing, planting and harvesting in Sierra Leone, while giving providers the tools to manage their equipment, jobs and payments.
+
+## For farmers
+
+- [Make a request](/request): describe the work (ploughing, planting or harvesting), the land and the place, by voice note or a short form. No account is needed; a tracking code brings you back to the request.
+- Service providers send quotes. The booking is confirmed once the farmer accepts a quote and the payment is in.
+- When the provider reports the work as done, the farmer confirms it or raises a concern. Nothing is settled until the farmer confirms.
+
+## For service providers
+
+- [Join as a provider](/provider/sign-up): create an account and describe the business, its machines, the services offered and the districts worked in. Once Sagora approves the business, farmer requests appear in the workspace and the provider can send quotes.
+
+## About
+
+- Country: Sierra Leone
+- Services: tractor ploughing, planting, combine harvesting and related farm machinery work
+- [Privacy policy](/privacy-policy)
+- [Terms](/terms)

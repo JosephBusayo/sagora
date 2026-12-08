@@ -4,7 +4,12 @@ import { AuthShell } from "@/components/auth/AuthShell";
 import { SignUpForm } from "@/components/auth/forms";
 import { signUpProvider } from "../actions";
 
-export const metadata: Metadata = { title: "Create a provider account" };
+// The description is the landing FAQ's own answer to "How can I join Sagora as a service provider?".
+export const metadata: Metadata = {
+  title: "Create a provider account",
+  description: "Create a provider account and tell us about your business, the services you offer and where you work. Once Sagora approves your business, farmer requests appear in your workspace and you can send quotes.",
+  alternates: { canonical: "/provider/sign-up" },
+};
 
 export default function Page() {
   return (
