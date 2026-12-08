@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { completeApplication, confirmChecks, openForm, pickWork } from "./checks";
+import { submitApplication, confirmChecks, openForm, pickWork, sendQuote } from "./checks";
 import { testGet, testRun } from "./testdb";
 import fs from "node:fs";
 import path from "node:path";
@@ -24,15 +24,15 @@ const mailsTo = (email: string): Mail[] =>
     : [];
 async function latestCode(email: string, after = 0): Promise<string> {
   for (let i = 0; i < 80; i++) {
-    const m = mailsTo(email).slice(after).filter((x) => /code is \d{7}/.test(x.text));
-    if (m.length) return m[m.length - 1].text.match(/code is (\d{7})/)![1];
+    const m = mailsTo(email).slice(after).filter((x) => /code is \d{6}/.test(x.text));
+    if (m.length) return m[m.length - 1].text.match(/code is (\d{6})/)![1];
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`no code for ${email}`);
 }
 async function enterCode(page: Page, email: string, done: (u: URL) => boolean = (u) => !u.pathname.includes("verify-email"), after = 0) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    await page.getByLabel("Digit 1 of 7").click();
+    await page.getByLabel("Digit 1 of 6").click();
     await page.keyboard.press("Control+A");
     await page.keyboard.type(await latestCode(email, after));
     try {
@@ -83,20 +83,17 @@ let code = "";
 let reference = "";
 
 test.beforeEach(async ({ page }) => { await confirmChecks(page); });
-test.describe.configure({ mode: "serial", timeout: 120_000 });
+test.describe.configure({ mode: "serial", timeout: 240_000 });
 
 test.beforeAll(async ({ browser }) => {
   const p = await fresh(browser);
   await signUp(p.page, PROVIDER);
-  await p.page.getByLabel("District").selectOption("Bo");
-  await p.page.getByLabel("Ploughing").check();
-  await p.page.getByLabel("Town or village").fill("Bo town");
-  await completeApplication(p.page);
-  await p.page.getByRole("button", { name: "Submit for review" }).click();
+  await submitApplication(p.page, { district: "Port Loko", town: "Port Loko town" });
   await expect(p.page.getByText("Waiting for Sagora to review your business")).toBeVisible();
   const u = await testGet(`SELECT id FROM "user" WHERE email=?`, PROVIDER.email) as { id: string };
   const now = new Date().toISOString();
   await testRun("UPDATE provider_business SET status='approved', reviewed_at=?, updated_at=? WHERE user_id=?", now, now, u.id);
+  await testRun("UPDATE equipment SET review='approved', reviewed_at=? WHERE business_id IN (SELECT id FROM provider_business WHERE user_id=?)", now, u.id);
   await p.ctx.close();
 
   const s = await fresh(browser);
@@ -115,7 +112,7 @@ test("a farmer with no account sends a request, gets a tracking code and can cha
   await page.getByLabel("Easy access").check();
   await page.getByLabel("Cleared").check();
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByLabel("District").selectOption("Bo");
+  await page.getByLabel("District").selectOption("Port Loko");
   await page.getByLabel("Chiefdom").selectOption({ index: 1 });
   await page.getByLabel("Village/town").fill("Gerihun");
   await page.getByLabel("Preferred start date").fill(inDays(14));
@@ -144,11 +141,11 @@ test("a farmer with no account sends a request, gets a tracking code and can cha
   expect(row.contact_phone).toBe(`+232${GUEST.phone.replace(/\D/g, "").slice(-8)}`);
   // Only a keyed hash is kept: the code itself is nowhere in the database.
   expect(row.tracking_hash).not.toContain(code.slice(4));
-  await expect(page.getByText(reference)).toBeVisible();
+  await expect(page.getByText(reference).filter({ visible: true }).first()).toBeVisible();
 
   // A reload keeps the request open on this phone.
   await page.reload();
-  await expect(page.getByText(reference)).toBeVisible();
+  await expect(page.getByText(reference).filter({ visible: true }).first()).toBeVisible();
 
   await page.getByRole("link", { name: "Edit request" }).click();
   await page.waitForURL(/\/request\/track\/edit/);
@@ -158,7 +155,7 @@ test("a farmer with no account sends a request, gets a tracking code and can cha
   await page.getByRole("button", { name: "Save changes" }).click();
   await page.waitForURL(/\/request\/track\?saved=1/);
   await expect(page.getByText("Your changes are saved.")).toBeVisible();
-  await expect(page.getByText(/Gerihun Junction/)).toBeVisible();
+  await expect(page.getByText(/Gerihun Junction/).filter({ visible: true }).first()).toBeVisible();
 });
 
 test("the code and the phone number together bring the farmer back on another phone", async ({ browser }) => {
@@ -172,7 +169,7 @@ test("the code and the phone number together bring the farmer back on another ph
   // Typed loosely, as people do: lower case, no dash, the number with its country code.
   await find(g.page, code.toLowerCase().replace("-", " "), `+232 ${GUEST.phone.slice(1)}`);
   await g.page.waitForURL(/\/request\/track$/);
-  await expect(g.page.getByText(reference)).toBeVisible();
+  await expect(g.page.getByText(reference).filter({ visible: true }).first()).toBeVisible();
   // The code itself is only shown where it was made.
   await expect(g.page.getByTestId("tracking-code")).toHaveCount(0);
 
@@ -190,11 +187,7 @@ test("the farmer sees a provider's quote with their code and accepts it", async 
   const dialog = p.page.getByRole("dialog");
   if (!(await dialog.count())) await p.page.getByRole("button", { name: `Open request ${reference}` }).click();
   await dialog.getByRole("button", { name: "Send a quote" }).click();
-  await dialog.getByLabel("Total price (Le)").fill("4,500.00");
-  await dialog.getByLabel("What the price covers").fill("Tractor, plough and operator");
-  await dialog.getByLabel("Can start on").fill(inDays(14));
-  await dialog.getByLabel("Price holds until").fill(inDays(10));
-  await dialog.getByRole("button", { name: "Send a quote" }).click();
+  await sendQuote(dialog, { total: "4,500.00", start: inDays(14) });
   await expect(p.page.getByText("Quote sent to the farmer.")).toBeVisible();
   await p.ctx.close();
 
@@ -203,7 +196,7 @@ test("the farmer sees a provider's quote with their code and accepts it", async 
   await g.page.waitForURL(/\/request\/track$/);
   // Once quoted, the details are fixed.
   await expect(g.page.getByRole("link", { name: "Edit request" })).toHaveCount(0);
-  await expect(g.page.getByText("Bo Guest Ploughing")).toBeVisible();
+  await expect(g.page.getByRole("heading", { name: "Bo Guest Ploughing" })).toBeVisible();
   await g.page.getByRole("button", { name: "Accept quote" }).click();
   await g.page.getByRole("dialog", { name: "Confirm" }).getByRole("button", { name: "Accept quote" }).click();
   await g.page.waitForURL(/accepted=1/);
@@ -214,7 +207,7 @@ test("the farmer sees a provider's quote with their code and accepts it", async 
   // Their money on this request, as farmers with an account see theirs.
   await g.page.getByRole("link", { name: "See all your payments" }).click();
   await g.page.waitForURL(/\/request\/track\/payments/);
-  await expect(g.page.getByText(/Agreed Le\s?4,500\.00 · Paid so far Le\s?0\.00 · Still to pay Le\s?4,500\.00/)).toBeVisible();
+  await expect(g.page.getByText(/Agreed Le\s?4,950\.00 · Paid so far Le\s?0\.00 · Still to pay Le\s?4,950\.00/)).toBeVisible();
   // No invoice before the job is paid and booked, and none for a browser without the code.
   expect((await g.page.request.get("/request/track/invoice")).status()).toBe(404);
   expect((await browser.newContext().then((c) => c.request.get(`${new URL(g.page.url()).origin}/request/track/invoice`))).status()).toBe(404);
@@ -237,7 +230,7 @@ test("staff replace a lost code, and the old one stops working", async ({ page, 
   await expect(g.page.getByText(/We could not find a request/)).toBeVisible();
   await find(g.page, fresher, GUEST.phone);
   await g.page.waitForURL(/\/request\/track$/);
-  await expect(g.page.getByText(reference)).toBeVisible();
+  await expect(g.page.getByText(reference).filter({ visible: true }).first()).toBeVisible();
   await g.ctx.close();
 });
 

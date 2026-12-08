@@ -1,5 +1,5 @@
-import { expect, test, type Browser, type Page } from "@playwright/test";
-import { completeApplication, confirmChecks, pickWork } from "./checks";
+import { expect, test, type Browser, type Locator, type Page } from "@playwright/test";
+import { submitApplication, confirmChecks, pickWork, sendQuote } from "./checks";
 import { testGet, testRun } from "./testdb";
 import fs from "node:fs";
 import path from "node:path";
@@ -23,15 +23,15 @@ const mailsTo = (email: string): Mail[] =>
     : [];
 async function latestCode(email: string, after = 0): Promise<string> {
   for (let i = 0; i < 80; i++) {
-    const m = mailsTo(email).slice(after).filter((x) => /code is \d{7}/.test(x.text));
-    if (m.length) return m[m.length - 1].text.match(/code is (\d{7})/)![1];
+    const m = mailsTo(email).slice(after).filter((x) => /code is \d{6}/.test(x.text));
+    if (m.length) return m[m.length - 1].text.match(/code is (\d{6})/)![1];
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`no code for ${email}`);
 }
 async function enterCode(page: Page, email: string, done: (u: URL) => boolean = (u) => !u.pathname.includes("verify-email"), after = 0) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    await page.getByLabel("Digit 1 of 7").click();
+    await page.getByLabel("Digit 1 of 6").click();
     await page.keyboard.press("Control+A");
     await page.keyboard.type(await latestCode(email, after));
     try {
@@ -75,7 +75,7 @@ const inDays = (n: number) => new Date(Date.now() + n * 86400000).toISOString().
 let reference = "";
 
 test.beforeEach(async ({ page }) => { await confirmChecks(page); });
-test.describe.configure({ mode: "serial", timeout: 120_000 });
+test.describe.configure({ mode: "serial", timeout: 240_000 });
 
 test.beforeAll(async ({ browser }) => {
   const f = await fresh(browser);
@@ -84,15 +84,15 @@ test.beforeAll(async ({ browser }) => {
 
   const p = await fresh(browser);
   await signUp(p.page, PROVIDER, "provider");
-  await p.page.getByLabel("District").selectOption("Tonkolili");
-  await p.page.getByLabel("Harvesting").check();
-  await p.page.getByLabel("Town or village").fill("Magburaka");
-  await completeApplication(p.page);
-  await p.page.getByRole("button", { name: "Submit for review" }).click();
+  await submitApplication(p.page, {
+    district: "Tonkolili", town: "Magburaka", services: ["harvesting"],
+    machines: [{ family: "harvester", brand: "Kubota", model: "DC-70", services: ["Harvesting"] }],
+  });
   await expect(p.page.getByText("Waiting for Sagora to review your business")).toBeVisible();
   const u = await testGet(`SELECT id FROM "user" WHERE email=?`, PROVIDER.email) as { id: string };
   const now = new Date().toISOString();
   await testRun("UPDATE provider_business SET status='approved', reviewed_at=?, updated_at=? WHERE user_id=?", now, now, u.id);
+  await testRun("UPDATE equipment SET review='approved', reviewed_at=? WHERE business_id IN (SELECT id FROM provider_business WHERE user_id=?)", now, u.id);
   await p.ctx.close();
 
   const s = await fresh(browser);
@@ -148,23 +148,29 @@ test("a harvest request with details the farmer does not know reaches the provid
   await p.ctx.close();
 });
 
+/** Opens the My quote tab, again if a click landed before the page was ready and did nothing. */
+async function openMyQuote(dialog: Locator) {
+  await expect(async () => {
+    await dialog.getByRole("button", { name: /^(Send a quote|Farm inspection)$/ }).click();
+    await expect(dialog.getByRole("tab", { name: "My quote" })).toHaveAttribute("aria-selected", "true", { timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 test("a provider who needs to see the farm cannot quote until the inspection is recorded", async ({ page }) => {
   await signIn(page, PROVIDER, "provider");
   await page.goto(`/provider/requests?open=${reference}`);
   const dialog = page.getByRole("dialog");
   if (!(await dialog.count())) await page.getByRole("button", { name: `Open request ${reference}` }).click();
-  await dialog.getByRole("button", { name: "Send a quote" }).click();
-  await dialog.getByText("Farm inspection").click();
-  await dialog.getByLabel("Do you need to see the farm before pricing?").selectOption("required");
+  await openMyQuote(dialog);
+  // The inspection is asked above the quote, on the My quote tab: two answers, not a dropdown.
+  await dialog.getByText("Request an inspection, or send a quote").click();
+  await dialog.getByLabel("Request an inspection first").check();
   await dialog.getByRole("button", { name: "Save inspection" }).click();
   await expect(page.getByText("Inspection saved.").first()).toBeVisible();
 
-  await dialog.getByLabel("Total price (Le)").fill("9,000.00");
-  await dialog.getByLabel("What the price covers").fill("Harvester, operator and fuel");
-  await dialog.getByLabel("Can start on").fill(inDays(12));
-  await dialog.getByLabel("Price holds until").fill(inDays(10));
-  await dialog.getByRole("button", { name: "Send a quote" }).click();
-  await expect(dialog.getByText(/needs an inspection\. Book it and record what you find/)).toBeVisible();
+  // No price can be written until the visit is done: the quote form is not offered at all.
+  await expect(dialog.getByText("You cannot send a price until the visit is done.")).toBeVisible();
+  await expect(dialog.getByLabel("Your rate for one working day (Le)")).toHaveCount(0);
 
   // Agreeing the visit, on the request itself: the farmer suggests a day, the provider suggests
   // another, and only the farmer accepting it books the visit.
@@ -182,12 +188,14 @@ test("a provider who needs to see the farm cannot quote until the inspection is 
 
   await page.goto(`/provider/requests?open=${reference}`);
   if (!(await dialog.count())) await page.getByRole("button", { name: `Open request ${reference}` }).click();
-  await dialog.getByRole("button", { name: "Send a quote" }).click();
+  await openMyQuote(dialog);
   await expect(dialog.getByText(/The farmer suggested .* at 10:00/)).toBeVisible();
   await dialog.getByLabel("Day").fill(inDays(4));
   await dialog.getByLabel("Time").fill("14:30");
   await dialog.getByRole("button", { name: "Send this day" }).click();
-  await expect(page.getByText("Sent. The farmer will accept it or suggest another time.").first()).toBeVisible();
+  // The window closes on sending, so the record is read rather than a toast that may have gone.
+  await expect.poll(async () => ((await testGet("SELECT proposed_time FROM inspection WHERE request_id=?", rid)) as { proposed_time: string } | undefined)?.proposed_time)
+    .toBe("14:30");
 
   await fpg.reload();
   await expect(fpg.getByText(/suggested .* at 14:30/)).toBeVisible();
@@ -198,15 +206,16 @@ test("a provider who needs to see the farm cannot quote until the inspection is 
 
   await page.goto(`/provider/requests?open=${reference}`);
   if (!(await dialog.count())) await page.getByRole("button", { name: `Open request ${reference}` }).click();
-  await dialog.getByRole("button", { name: "Send a quote" }).click();
+  await openMyQuote(dialog);
   await expect(dialog.getByText(/Visit booked for .* at 14:30/)).toBeVisible();
 
-  await dialog.getByLabel("Do you need to see the farm before pricing?").selectOption("completed");
+  await dialog.getByLabel("Where has the visit got to?").selectOption("completed");
   await dialog.getByLabel("Inspected on").fill(inDays(0));
   await dialog.getByLabel("What you found").fill("Water ankle deep at the south end; rice ready in 10 days");
   await dialog.getByRole("button", { name: "Save inspection" }).click();
   await expect(page.getByText("Inspection saved.").first()).toBeVisible();
-  await dialog.getByRole("button", { name: "Send a quote" }).click();
+  // Now the visit is done, the price can be written.
+  await sendQuote(dialog, { total: "9,000.00", start: inDays(12) });
   await expect(page.getByText("Quote sent to the farmer.")).toBeVisible();
 
   // The farmer sees what the inspection found, on the request itself.

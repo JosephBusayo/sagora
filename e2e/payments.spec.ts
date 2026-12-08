@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { completeApplication, confirmChecks, pickWork } from "./checks";
+import { submitApplication, confirmChecks, pickWork, sendQuote } from "./checks";
 import { testGet, testRun } from "./testdb";
 import { STUB_PORT, startMonimeStub } from "./monime-stub";
 import fs from "node:fs";
@@ -22,8 +22,8 @@ const mailsTo = (email: string): Mail[] =>
     : [];
 async function latestCode(email: string): Promise<string> {
   for (let i = 0; i < 60; i++) {
-    const m = mailsTo(email).filter((x) => /code is \d{7}/.test(x.text));
-    if (m.length) return m[m.length - 1].text.match(/code is (\d{7})/)![1];
+    const m = mailsTo(email).filter((x) => /code is \d{6}/.test(x.text));
+    if (m.length) return m[m.length - 1].text.match(/code is (\d{6})/)![1];
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`no code for ${email}`);
@@ -31,7 +31,7 @@ async function latestCode(email: string): Promise<string> {
 async function enterCode(page: Page, email: string) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = await latestCode(email);
-    await page.getByLabel("Digit 1 of 7").click();
+    await page.getByLabel("Digit 1 of 6").click();
     await page.keyboard.press("Control+A");
     await page.keyboard.type(code);
     try {
@@ -92,12 +92,7 @@ async function scheduledJob(browser: Browser, acres: string, village: string, pr
   await p.page.goto(`/provider/requests?open=${reference}`);
   const d = p.page.getByRole("dialog");
   if (!(await d.isVisible())) await p.page.getByRole("button", { name: `Open request ${reference}` }).click();
-  await d.getByRole("tab", { name: "My quote" }).click();
-  await d.getByLabel("Total price (Le)").fill(price);
-  await d.getByLabel("What the price covers").fill("Tractor, plough and operator");
-  await d.getByLabel("Can start on").fill(inDays(day));
-  await d.getByLabel("Price holds until").fill(inDays(20));
-  await d.getByRole("button", { name: "Send a quote" }).click();
+  await sendQuote(d, { total: price, start: inDays(day) });
   await expect(d.page().getByText("Quote sent to the farmer.")).toBeVisible();
 
   await f.page.goto("/farmer/requests");
@@ -110,7 +105,7 @@ async function scheduledJob(browser: Browser, acres: string, village: string, pr
   await p.page.goto("/provider/jobs");
   await p.page.getByRole("button", { name: `Open job ${reference}` }).click();
   const card = p.page.getByRole("dialog", { name: `Job ${reference}` });
-  await card.getByRole("button", { name: "Schedule" }).click();
+  await card.getByRole("button", { name: /^(Schedule|Change plan)$/ }).click();
   const s = p.page.getByRole("dialog");
   await s.getByLabel("Work starts").fill(inDays(day));
   await s.getByLabel("Work ends").fill(inDays(day + 1));
@@ -127,7 +122,7 @@ async function passStaffCheck(page: Page, email: string, landing = "/staff/payme
   if (!/\/staff\/verify$/.test(page.url())) return;
   for (let attempt = 0; attempt < 3; attempt++) {
     const c = await latestCode(email);
-    await page.getByLabel("Digit 1 of 7").click();
+    await page.getByLabel("Digit 1 of 6").click();
     await page.keyboard.press("Control+A");
     await page.keyboard.type(c);
     try {
@@ -153,7 +148,7 @@ test.describe.configure({ mode: "serial" });
 test.setTimeout(120_000);
 
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(180_000);
+  test.setTimeout(240_000);
   const f = await fresh(browser);
   await f.page.goto("/farmer/sign-up");
   await f.page.getByLabel("First and last name").fill(FARMER.name);
@@ -172,27 +167,14 @@ test.beforeAll(async ({ browser }) => {
   await p.page.getByLabel("Password", { exact: true }).fill(PROV.pass);
   await p.page.getByRole("button", { name: "Create account" }).click();
   await enterCode(p.page, PROV.email);
-  await p.page.getByLabel("District").selectOption("Bombali");
-  await p.page.getByLabel("Ploughing").check();
-  await p.page.getByLabel("Town or village").fill("Makeni");
-  await completeApplication(p.page);
-  await p.page.getByRole("button", { name: "Submit for review" }).click();
+  await submitApplication(p.page, { district: "Bombali", town: "Makeni" });
   await expect(p.page.getByText("Waiting for Sagora to review your business")).toBeVisible();
   const u = await testGet(`SELECT id FROM "user" WHERE email=?`, PROV.email) as { id: string };
   const now = new Date().toISOString();
   await testRun("UPDATE provider_business SET status='approved', reviewed_at=?, updated_at=? WHERE user_id=?", now, now, u.id);
 
-  await p.page.goto("/provider/equipment");
-  await p.page.getByRole("button", { name: "Add equipment" }).click();
-  const d = p.page.getByRole("dialog");
-  await d.getByLabel("Equipment type").selectOption("tractor");
-  await d.getByLabel("Brand").fill("Green Tractor".split(" ")[0]);
-  await d.getByLabel("Model").fill("Green Tractor".split(" ").slice(1).join(" "));
-  await d.getByRole("button", { name: "Continue" }).click();
-  await d.getByLabel("Ploughing").check();
-  await d.getByRole("button", { name: "Continue" }).click();
-  await d.getByRole("button", { name: "Add equipment" }).click();
-  await expect(p.page.getByRole("dialog")).toHaveCount(0, { timeout: 8000 });
+  // The tractor and plough were registered during setup; Sagora approves them with the business.
+  await testRun("UPDATE equipment SET review='approved', reviewed_at=? WHERE business_id IN (SELECT id FROM provider_business WHERE user_id=?)", now, u.id);
   await p.ctx.close();
 
   // Two people at the finance desk, because one person may not approve their own work.
@@ -213,14 +195,15 @@ test("a part payment does not book the job", async ({ page }) => {
   await expect(page.getByText("manual, not verified by a payment provider")).toBeVisible();
 
   const row = collectRow(page, refA);
-  await expect(row.getByRole("cell", { name: "Le 900.00", exact: true })).toBeVisible();
+  // The farmer pays the provider's price plus Sagora's fee: Le 900.00 + Le 90.00.
+  await expect(row.getByRole("cell", { name: /^Le 990\.00 Le 900\.00 to the provider · Le 90\.00 fee$/ })).toBeVisible();
   await row.getByText("Record a payment", { exact: true }).click();
   await row.getByLabel("Amount received").fill("400.00");
   await row.getByLabel("Receipt or transaction reference").fill(`MM-${run}-A1`);
   await row.getByRole("button", { name: "Record it" }).click();
 
   await expect(page.getByText("not confirmed yet").first()).toBeVisible();
-  await expect(collectRow(page, refA).getByText("Le 500.00 to go")).toBeVisible();
+  await expect(collectRow(page, refA).getByText("Le 590.00 to go")).toBeVisible();
   await page.waitForLoadState("networkidle");
   await page.screenshot({ path: `${SHOTS}/27-staff-payments.png`, fullPage: true });
 });
@@ -236,8 +219,8 @@ test("the same receipt reference cannot be recorded twice", async ({ page }) => 
   await row.getByRole("button", { name: "Record it" }).click();
 
   await expect(page.getByText("has already been recorded").first()).toBeVisible();
-  // The money did not move: still 500 to go on a 900 job.
-  await expect(collectRow(page, refA).getByText("Le 500.00 to go")).toBeVisible();
+  // The money did not move: still 590 to go on a 990 total.
+  await expect(collectRow(page, refA).getByText("Le 590.00 to go")).toBeVisible();
 });
 
 test("paying the balance books the job and tells both sides", async ({ page }) => {
@@ -284,12 +267,14 @@ test("money arriving after the machine is taken opens a case instead of overbook
   // breakdown or a hand-edited plan would do it.
   const a = await testGet("SELECT id FROM service_request WHERE reference=?", refA) as { id: string };
   const b = await testGet("SELECT id FROM service_request WHERE reference=?", refB) as { id: string };
-  const jobA = await testGet("SELECT id, start_date, end_date FROM job WHERE request_id=?", a.id) as {
-    id: string; start_date: string; end_date: string;
+  const jobA = await testGet("SELECT id, start_date, end_date, block_from, block_to FROM job WHERE request_id=?", a.id) as {
+    id: string; start_date: string; end_date: string; block_from: string | null; block_to: string | null;
   };
   const jobB = await testGet("SELECT id FROM job WHERE request_id=?", b.id) as { id: string };
   const asset = await testGet("SELECT equipment_id FROM job_asset WHERE job_id=?", jobA.id) as { equipment_id: string };
-  await testRun("UPDATE job SET status='scheduled', start_date=?, end_date=? WHERE id=?", jobA.start_date, jobA.end_date, jobB.id);
+  // The padded span moves too: it is what the booking check compares.
+  await testRun("UPDATE job SET status='scheduled', start_date=?, end_date=?, block_from=?, block_to=? WHERE id=?",
+    jobA.start_date, jobA.end_date, jobA.block_from ?? jobA.start_date, jobA.block_to ?? jobA.end_date, jobB.id);
   await testRun("INSERT INTO job_asset (job_id, equipment_id) VALUES (?,?) ON CONFLICT DO NOTHING", jobB.id, asset.equipment_id);
 
   await signIn(page, CLERK, "staff");
@@ -370,6 +355,9 @@ test("a payout waits for the farmer's confirmation, not the provider's word", as
   await f.page.getByRole("button", { name: "Confirm the work was done" }).click();
   await expect(f.page.getByRole("status").filter({ hasText: "confirmed the work" })).toBeVisible();
   await f.ctx.close();
+  // A payout waits 24 hours after the farmer confirms; the test moves that moment back a day.
+  await testRun("UPDATE job SET confirmed_at=? WHERE request_id=(SELECT id FROM service_request WHERE reference=?)",
+    new Date(Date.now() - 25 * 3600_000).toISOString(), refA);
 
   await page.goto("/staff/payments?tab=releases");
   await expect(page.getByRole("heading", { name: "Ready to pay out" })).toBeVisible();
@@ -387,6 +375,9 @@ test("a payout waits for the farmer's confirmation, not the provider's word", as
   const ready = b.page.locator("section.staff__item").filter({ hasText: "Payout" });
   await ready.getByText("Record it as sent", { exact: true }).click();
   await ready.getByLabel("Transfer reference").fill(`OUT-${run}-1`);
+  // The amount is typed from the receipt; it must equal the approved figure the hint names.
+  const approved = (await ready.getByText(/It has to match the .* approved/).textContent())!.match(/Le\s?([\d,]+\.\d{2})/)![1];
+  await ready.getByLabel("Amount you sent").fill(approved);
   await ready.getByRole("button", { name: "It has been sent" }).click();
   await expect(b.page.getByText("Recorded as sent").first()).toBeVisible();
   await b.ctx.close();
@@ -410,7 +401,8 @@ test("changing where money goes withdraws an approval that has not been sent", a
   await row.getByRole("button", { name: "Record it" }).click();
   await expect(page.getByText("Enough received and booked").first()).toBeVisible();
   const c = await testGet("SELECT id FROM service_request WHERE reference=?", refC) as { id: string };
-  await testRun("UPDATE job SET status='completed', reported_acres=3, confirmed_at=? WHERE request_id=?", new Date().toISOString(), c.id);
+  // Confirmed a day ago, past the 24-hour hold before a payout.
+  await testRun("UPDATE job SET status='completed', reported_acres=3, confirmed_at=? WHERE request_id=?", new Date(Date.now() - 25 * 3600_000).toISOString(), c.id);
 
   await page.goto("/staff/payments?tab=releases");
   const ready = page.locator("section.staff__item").filter({ hasText: "Ready to pay out" });
@@ -431,14 +423,15 @@ test("changing where money goes withdraws an approval that has not been sent", a
   await p.page.goto("/provider/payments?payout=change");
   await p.page.getByText("Monime", { exact: true }).click();
   await p.page.getByRole("button", { name: "Continue" }).click();
-  await p.page.getByLabel("Monime phone number").fill("76 111 222");
+  await p.page.getByLabel("Mobile money network").selectOption("orange_money");
+  await p.page.getByLabel("Mobile money phone number").fill("76 111 222");
   await p.page.getByLabel("Account name").fill("Sesay Tractors Ltd");
   await p.page.getByRole("button", { name: "Save payout account" }).click();
   await expect(p.page.getByText("gone back for approval").first()).toBeVisible();
   // Payout details now shows that account, the way the design names it.
   await p.page.goto("/provider/payments?payout=1");
   const details = p.page.getByRole("dialog", { name: "Payout details" });
-  await expect(details.getByText("Monime", { exact: true })).toBeVisible();
+  await expect(details.getByText("Orange Money", { exact: true })).toBeVisible();
   await expect(details.getByText("+232 76 111 222")).toBeVisible();
   await expect(details.getByRole("link", { name: "Change payout account" })).toHaveAttribute("href", "/provider/payments?payout=change");
   await p.ctx.close();
@@ -467,29 +460,30 @@ test.describe("paying online through Monime", () => {
   test.afterAll(async () => { await monime.stop(); });
 
   test("a farmer pays online, Sagora checks it with Monime, and the job is booked", async ({ page, browser }) => {
+    // Le 750.00 to the provider, plus the Le 75.00 fee: the farmer pays Le 825.00.
     const ref = await scheduledJob(browser, "2", "Online Village", "750.00", 60);
     await signIn(page, FARMER, "farmer");
     await openRequest(page, ref);
 
     // Changing their mind on Monime's page brings them back with nothing paid.
-    await page.getByRole("button", { name: "Pay Le 750.00 now" }).click();
+    await page.getByRole("button", { name: /^(Pay|Full payment) Le\s?825\.00$/ }).first().click();
     await expect(page).toHaveURL(new RegExp(`localhost:${STUB_PORT}/pay/`));
     await page.getByRole("link", { name: "Cancel" }).click();
     await expect(page.getByText("The payment was not completed. You can try again.")).toBeVisible();
 
-    await page.getByRole("button", { name: "Pay Le 750.00 now" }).click();
-    await expect(page.getByRole("heading", { name: "Pay SLE 750" })).toBeVisible();
+    await page.getByRole("button", { name: /^(Pay|Full payment) Le\s?825\.00$/ }).first().click();
+    await expect(page.getByRole("heading", { name: "Pay SLE 825" })).toBeVisible();
     await page.getByRole("link", { name: "Pay with mobile money" }).click();
     await expect(page.getByText("Thank you. Your payment was received.")).toBeVisible();
     await expect(page.getByText("Booking confirmed", { exact: true })).toBeVisible();
-    await expect(page.getByText("Le 750.00 by Monime (test)")).toBeVisible();
-    await expect(page.getByRole("button", { name: /Pay .* now/ })).toHaveCount(0);
+    await expect(page.getByText("Le 825.00 by Monime (test)")).toBeVisible();
+    await expect(page.getByRole("button", { name: /^(Pay|Full payment|Part payment) Le/ })).toHaveCount(0);
     await page.screenshot({ path: `${SHOTS}/34-paid-online.png`, fullPage: true });
 
     // What Monime was asked: the amount owed, in cents, with the space and a retry key.
     const created = monime.seen.filter((x) => x.method === "POST" && x.path === "/v1/checkout-sessions");
     expect(created).toHaveLength(2);
-    expect((created[1].body as { lineItems: { price: { value: number } }[] }).lineItems[0].price.value).toBe(75000);
+    expect((created[1].body as { lineItems: { price: { value: number } }[] }).lineItems[0].price.value).toBe(82500); // the farmer's total, fee included
     expect(created[1].headers["monime-space-id"]).toBe("spc-test");
     expect(created[1].headers["idempotency-key"]).toBeTruthy();
 
@@ -504,7 +498,8 @@ test.describe("paying online through Monime", () => {
     const ref = await scheduledJob(browser, "2", "Notice Village", "420.00", 70);
     await signIn(page, FARMER, "farmer");
     await openRequest(page, ref);
-    await page.getByRole("button", { name: "Pay Le 420.00 now" }).click();
+    // Le 420.00 to the provider plus the 10% fee: Le 462.00 in full.
+    await page.getByRole("button", { name: /^(Pay|Full payment) Le\s?462\.00$/ }).click();
     await expect(page).toHaveURL(new RegExp(`localhost:${STUB_PORT}/pay/`));
     const sessionId = new URL(page.url()).pathname.split("/").pop()!;
     const notice = { event: { id: "evt-1", name: "checkout_session.completed" }, object: { id: sessionId, type: "checkout_session" }, data: {} };

@@ -363,9 +363,9 @@ export async function suggestVisitAction(fd: FormData) {
   const time = String(fd.get("time") ?? "").trim();
   const target = await getById(requestId);
   if (!target || permission === "view_jobs" || !covers(await coverageOf(business), target)) redirect("/provider/requests");
-  const bad = !/^d{4}-d{2}-d{2}$/.test(day) ? "Choose a day for the visit."
+  const bad = !/^\d{4}-\d{2}-\d{2}$/.test(day) ? "Choose a day for the visit."
     : day < today() ? "Choose a day that has not already passed."
-      : time && !/^d{2}:d{2}$/.test(time) ? "Choose a time for the visit." : "";
+      : time && !/^\d{2}:\d{2}$/.test(time) ? "Choose a time for the visit." : "";
   if (bad || !(await proposeInspectionTime(requestId, business.id, user.id, day, time, "provider"))) {
     await flash(bad || "This request has no visit waiting for a time.", "error");
     redirect(backTo(target.reference));

@@ -8,9 +8,8 @@ test("the home page is the landing page, and its buttons lead into the app", asy
   await expect(page).toHaveTitle(/Agricultural services in Sierra Leone/);
 
   const hero = page.locator(".hero");
-  // Two ways in: an account to browse providers, or a request there and then.
-  await expect(hero.getByRole("link", { name: "Find a service provider" })).toHaveAttribute("href", "/farmer/sign-in");
-  await expect(hero.getByRole("link", { name: "Make a quick request" })).toHaveAttribute("href", "/request");
+  // One way in: straight to the request form. Signing in is in the header for those who want it.
+  await expect(hero.getByRole("link", { name: "Find a service provider" })).toHaveAttribute("href", "/request");
   await expect(hero.getByRole("link", { name: "Find it here" })).toHaveAttribute("href", "/request/find");
   const footer = page.locator("footer");
   await expect(footer.getByRole("link", { name: "Join as a provider" })).toHaveAttribute("href", "/provider/sign-up");
@@ -20,7 +19,7 @@ test("the home page is the landing page, and its buttons lead into the app", asy
   await expect(footer.getByText("Legal")).toHaveCount(0);
 
   // A signed-out visitor can ask for a service without an account.
-  await hero.getByRole("link", { name: "Make a quick request" }).click();
+  await hero.getByRole("link", { name: "Find a service provider" }).click();
   await page.waitForURL(/\/request$/);
   await expect(page.getByRole("heading", { name: "How would you like to tell us?" })).toBeVisible();
 });

@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { completeApplication, confirmChecks, pickWork } from "./checks";
+import { submitApplication, confirmChecks, pickWork, sendQuote } from "./checks";
 import { testAll, testGet, testRun } from "./testdb";
 import fs from "node:fs";
 import path from "node:path";
@@ -20,8 +20,8 @@ const mailsTo = (email: string): Mail[] =>
     : [];
 async function latestCode(email: string): Promise<string> {
   for (let i = 0; i < 60; i++) {
-    const m = mailsTo(email).filter((x) => /code is \d{7}/.test(x.text));
-    if (m.length) return m[m.length - 1].text.match(/code is (\d{7})/)![1];
+    const m = mailsTo(email).filter((x) => /code is \d{6}/.test(x.text));
+    if (m.length) return m[m.length - 1].text.match(/code is (\d{6})/)![1];
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`no code for ${email}`);
@@ -29,7 +29,7 @@ async function latestCode(email: string): Promise<string> {
 async function enterCode(page: Page, email: string) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = await latestCode(email);
-    await page.getByLabel("Digit 1 of 7").click();
+    await page.getByLabel("Digit 1 of 6").click();
     await page.keyboard.press("Control+A");
     await page.keyboard.type(code);
     try {
@@ -56,15 +56,12 @@ async function makeProvider(browser: Browser, p: typeof A) {
   await page.getByLabel("Password", { exact: true }).fill(p.password);
   await page.getByRole("button", { name: "Create account" }).click();
   await enterCode(page, p.email);
-  await page.getByLabel("District").selectOption("Bombali");
-  await page.getByLabel("Ploughing").check();
-  await page.getByLabel("Town or village").fill("Makeni");
-  await completeApplication(page);
-  await page.getByRole("button", { name: "Submit for review" }).click();
+  await submitApplication(page, { district: "Bombali", town: "Makeni" });
   await expect(page.getByText("Waiting for Sagora to review your business")).toBeVisible();
   const u = await testGet(`SELECT id FROM "user" WHERE email=?`, p.email) as { id: string };
   const now = new Date().toISOString();
   await testRun("UPDATE provider_business SET status='approved', reviewed_at=?, updated_at=? WHERE user_id=?", now, now, u.id);
+  await testRun("UPDATE equipment SET review='approved', reviewed_at=? WHERE business_id IN (SELECT id FROM provider_business WHERE user_id=?)", now, u.id);
   await ctx.close();
 }
 async function signIn(page: Page, email: string, password: string) {
@@ -86,12 +83,7 @@ async function quote(page: Page, reference: string, opts: { amount: string; incl
   await page.goto("/provider/requests");
   await page.getByRole("button", { name: `Open request ${reference}` }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("tab", { name: "My quote" }).click();
-  await dialog.getByLabel("Total price (Le)").fill(opts.amount);
-  await dialog.getByLabel("What the price covers").fill(opts.includes);
-  await dialog.getByLabel("Can start on").fill(inDays(opts.start));
-  await dialog.getByLabel("Price holds until").fill(inDays(opts.until));
-  await dialog.getByRole("button", { name: /Send a quote|Replace quote/ }).click();
+  await sendQuote(dialog, { total: opts.amount, start: inDays(opts.start) });
 }
 
 let reference = "";
@@ -138,21 +130,21 @@ test("a quote is validated, then sent, and the farmer is told", async ({ page })
   await page.waitForLoadState("networkidle");
   await page.screenshot({ path: `${SHOTS}/19-quote-form.png` });
 
-  // Empty form: our own messages, not the browser's.
-  await dialog.getByRole("button", { name: "Send a quote" }).click();
-  await expect(dialog.getByText("Enter the total price")).toBeVisible();
-  await expect(dialog.getByText("Say what the price covers")).toBeVisible();
+  // Empty first step: our own messages, not the browser's.
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByText("Enter your rate for one working day.")).toBeVisible();
 
-  // A price that holds until after the start date makes no sense.
-  await dialog.getByLabel("Total price (Le)").fill("1,500.00");
-  await dialog.getByLabel("What the price covers").fill("Tractor, plough and operator");
-  await dialog.getByLabel("Can start on").fill(inDays(20));
-  await dialog.getByLabel("Price holds until").fill(inDays(30));
-  await dialog.getByRole("button", { name: "Send a quote" }).click();
-  await expect(dialog.getByText("must hold until the start date")).toBeVisible();
+  // A zero rate, and a start date already past, are refused (QA-04).
+  await dialog.getByLabel("Your rate for one working day (Le)").fill("0");
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByText("Enter a rate above zero.")).toBeVisible();
+  await dialog.getByLabel("Your rate for one working day (Le)").fill("1,500.00");
+  await dialog.getByLabel("Days to finish the work").fill("1");
+  await dialog.getByLabel("Can start on").fill(inDays(-2));
+  await dialog.getByRole("button", { name: "Continue" }).click();
+  await expect(dialog.getByText("Choose a start date from today on.")).toBeVisible();
 
-  await dialog.getByLabel("Price holds until").fill(inDays(14));
-  await dialog.getByRole("button", { name: "Send a quote" }).click();
+  await sendQuote(dialog, { total: "1,500.00", start: inDays(20) });
   await expect(dialog.page().getByText("Quote sent to the farmer.")).toBeVisible();
 
   // The email is sent after the quote is saved, so it has to be waited for rather than read
@@ -200,8 +192,8 @@ test("the farmer compares both quotes and accepts one", async ({ page, browser }
   await expect(page.getByText(`Request ${reference}`)).toBeVisible();
   await expect(page.getByRole("list", { name: "Provider responses" })).toContainText("2 quotes received");
   await expect(page.getByRole("link", { name: "Review quotes" })).toBeVisible();
-  await expect(page.getByText("Le 1,200.50")).toBeVisible();
-  await expect(page.getByText("Le 1,350.00")).toBeVisible();
+  await expect(page.getByText("Le 1,200.50", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText("Le 1,350.00", { exact: true }).first()).toBeVisible();
   await page.waitForLoadState("networkidle");
   await page.screenshot({ path: `${SHOTS}/21-farmer-quotes.png`, fullPage: true });
 
@@ -227,8 +219,10 @@ test("the accepted version is frozen, and the provider cannot change it", async 
   await page.getByRole("button", { name: `Open request ${reference}` }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("tab", { name: "My quote" }).click();
-  await expect(dialog.getByText("The farmer accepted this exact version")).toBeVisible();
-  await expect(dialog.getByLabel("Total price (Le)")).toHaveCount(0);
+  // Read back as the agreement, with a way to the job, not re-opened for editing.
+  await expect(dialog.getByText("Agreed price")).toBeVisible();
+  await expect(dialog.getByRole("link", { name: "Open the job" })).toBeVisible();
+  await expect(dialog.getByLabel("Your rate for one working day (Le)")).toHaveCount(0);
 
   // The provider was emailed.
   expect(mailsTo(B.email).some((m) => m.subject.includes("was accepted"))).toBe(true);
@@ -266,7 +260,7 @@ test("an expired quote cannot be accepted", async ({ page, browser }) => {
   await quote(page, ref2, { amount: "900.00", includes: "Tractor and operator", start: 30, until: 10 });
   await expect(page.getByText("Quote sent to the farmer.")).toBeVisible();
   await testRun(
-    "UPDATE quote SET valid_until='2020-01-01' WHERE request_id=(SELECT id FROM service_request WHERE reference=?)", ref2);
+    "UPDATE quote SET valid_until='2020-01-01', expires_at='2020-01-01T00:00:00.000Z' WHERE request_id=(SELECT id FROM service_request WHERE reference=?)", ref2);
 
   const f2 = await fresh(browser);
   await signInFarmer(f2.page);

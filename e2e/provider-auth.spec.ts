@@ -24,13 +24,13 @@ function mailsTo(email: string): Mail[] {
 async function latestCode(email: string, minCount = 1): Promise<string> {
   for (let i = 0; i < 50; i++) {
     const m = mailsTo(email);
-    if (m.length >= minCount) return m[m.length - 1].text.match(/code is (\d{7})/)![1];
+    if (m.length >= minCount) return m[m.length - 1].text.match(/code is (\d{6})/)![1];
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`no email arrived for ${email}`);
 }
 async function typeCode(page: Page, code: string) {
-  await page.getByLabel("Digit 1 of 7").click();
+  await page.getByLabel("Digit 1 of 6").click();
   await page.keyboard.type(code);
 }
 async function signUp(page: Page, u: typeof A) {
@@ -92,7 +92,7 @@ test("provider signs up, must verify, then reaches setup", async ({ page }) => {
   await other.ctx.close();
 
   const code = await latestCode(A.email);
-  await page.getByLabel("Digit 1 of 7").click();
+  await page.getByLabel("Digit 1 of 6").click();
   await page.keyboard.press("Control+A");
   await typeCode(page, code);
   await expect(page).toHaveURL(/\/provider\/setup$/);

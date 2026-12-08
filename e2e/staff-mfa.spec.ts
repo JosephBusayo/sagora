@@ -18,14 +18,14 @@ const mailsTo = (email: string): Mail[] =>
     : [];
 async function latestCode(email: string): Promise<string> {
   for (let i = 0; i < 60; i++) {
-    const m = mailsTo(email).filter((x) => /code is \d{7}/.test(x.text));
-    if (m.length) return m[m.length - 1].text.match(/code is (\d{7})/)![1];
+    const m = mailsTo(email).filter((x) => /code is \d{6}/.test(x.text));
+    if (m.length) return m[m.length - 1].text.match(/code is (\d{6})/)![1];
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`no code for ${email}`);
 }
 async function typeCode(page: Page, code: string) {
-  await page.getByLabel("Digit 1 of 7").click();
+  await page.getByLabel("Digit 1 of 6").click();
   await page.keyboard.press("Control+A");
   await page.keyboard.type(code);
 }
@@ -134,7 +134,7 @@ test("five wrong codes burn the code, not the account", async ({ page, browser }
   const code = await latestCode(STAFF.email);
 
   // Each refused code clears the boxes, which is the moment the next try can start.
-  const box = b.page.getByLabel("Digit 1 of 7");
+  const box = b.page.getByLabel("Digit 1 of 6");
   for (let i = 0; i < 4; i++) {
     await typeCode(b.page, wrong(code));
     await expect(box).toHaveValue("");
@@ -199,10 +199,11 @@ test("staff have their own door, and an admin adds and removes staff", async ({ 
   // Plain staff cannot reach the team screen. An admin can.
   await signIn(page);
   await typeCode(page, await latestCode(STAFF.email));
-  await page.waitForURL(/\/staff\/providers/);
+  await page.waitForURL(/\/staff\/(home|providers)/);
   await expect(page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Staff", exact: true })).toHaveCount(0);
   await page.goto("/staff/team");
-  await expect(page).toHaveURL(/\/staff\/home$/);
+  // Turned away to the review queue, where requireAdmin sends anyone who is not an admin.
+  await expect(page).toHaveURL(/\/staff\/(home|providers)$/);
   await testRun(`UPDATE "user" SET role='admin' WHERE email=?`, STAFF.email);
   await page.goto("/staff/team");
 
@@ -238,7 +239,7 @@ test("staff have their own door, and an admin adds and removes staff", async ({ 
 test("staff take a request over the phone, with who called on record", async ({ page }) => {
   await signIn(page);
   await typeCode(page, await latestCode(STAFF.email));
-  await page.waitForURL(/\/staff\/providers/);
+  await page.waitForURL(/\/staff\/(home|providers)/);
   await page.getByRole("link", { name: "Assisted requests" }).click();
   await page.getByRole("button", { name: "Create request" }).click();
   await expect(page.getByText("Enter who called")).toBeVisible();

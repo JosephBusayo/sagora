@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { confirmChecks, completeApplication } from "./checks";
+import { confirmChecks, submitApplication } from "./checks";
 import { testAll, testGet, testRun } from "./testdb";
 import fs from "node:fs";
 import path from "node:path";
@@ -19,8 +19,8 @@ const mailsTo = (email: string): Mail[] =>
     : [];
 async function latestCode(email: string): Promise<string> {
   for (let i = 0; i < 60; i++) {
-    const m = mailsTo(email).filter((x) => /code is \d{7}/.test(x.text));
-    if (m.length) return m[m.length - 1].text.match(/code is (\d{7})/)![1];
+    const m = mailsTo(email).filter((x) => /code is \d{6}/.test(x.text));
+    if (m.length) return m[m.length - 1].text.match(/code is (\d{6})/)![1];
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`no code for ${email}`);
@@ -28,7 +28,7 @@ async function latestCode(email: string): Promise<string> {
 async function enterCode(page: Page, email: string) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = await latestCode(email);
-    await page.getByLabel("Digit 1 of 7").click();
+    await page.getByLabel("Digit 1 of 6").click();
     await page.keyboard.press("Control+A");
     await page.keyboard.type(code);
     try {
@@ -84,15 +84,12 @@ test.beforeAll(async ({ browser }) => {
   await page.getByLabel("Password", { exact: true }).fill(P.password);
   await page.getByRole("button", { name: "Create account" }).click();
   await enterCode(page, P.email);
-  await page.getByLabel("District").selectOption("Bombali");
-  await page.getByLabel("Ploughing").check();
-  await page.getByLabel("Town or village").fill("Makeni");
-  await completeApplication(page);
-  await page.getByRole("button", { name: "Submit for review" }).click();
+  await submitApplication(page, { district: "Bombali", town: "Makeni" });
   await expect(page.getByText("Waiting for Sagora to review your business")).toBeVisible();
   const u = await testGet(`SELECT id FROM "user" WHERE email=?`, P.email) as { id: string };
   const now = new Date().toISOString();
   await testRun("UPDATE provider_business SET status='approved', reviewed_at=?, updated_at=? WHERE user_id=?", now, now, u.id);
+  await testRun("UPDATE equipment SET review='approved', reviewed_at=? WHERE business_id IN (SELECT id FROM provider_business WHERE user_id=?)", now, u.id);
   await ctx.close();
 });
 
@@ -258,15 +255,12 @@ test("one provider cannot see or touch another provider's machines", async ({ br
   await o.page.getByLabel("Password", { exact: true }).fill(other.password);
   await o.page.getByRole("button", { name: "Create account" }).click();
   await enterCode(o.page, other.email);
-  await o.page.getByLabel("District").selectOption("Kono");
-  await o.page.getByLabel("Ploughing").check();
-  await o.page.getByLabel("Town or village").fill("Koidu");
-  await completeApplication(o.page);
-  await o.page.getByRole("button", { name: "Submit for review" }).click();
+  await submitApplication(o.page, { district: "Kono", town: "Koidu" });
   await expect(o.page.getByText("Waiting for Sagora to review your business")).toBeVisible();
   const u = await testGet(`SELECT id FROM "user" WHERE email=?`, other.email) as { id: string };
   const now = new Date().toISOString();
   await testRun("UPDATE provider_business SET status='approved', reviewed_at=?, updated_at=? WHERE user_id=?", now, now, u.id);
+  await testRun("UPDATE equipment SET review='approved', reviewed_at=? WHERE business_id IN (SELECT id FROM provider_business WHERE user_id=?)", now, u.id);
 
   await o.page.goto("/provider/equipment");
   await expect(o.page.getByText("No equipment on your register yet.")).toBeVisible();

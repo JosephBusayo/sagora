@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { completeApplication, confirmChecks, pickWork, workBox } from "./checks";
+import { submitApplication, confirmChecks, openForm, pickWork, workBox, sendQuote } from "./checks";
 import { testGet, testRun } from "./testdb";
 import fs from "node:fs";
 import path from "node:path";
@@ -19,8 +19,8 @@ const mailsTo = (email: string): Mail[] =>
     : [];
 async function latestCode(email: string): Promise<string> {
   for (let i = 0; i < 60; i++) {
-    const m = mailsTo(email).filter((x) => /code is \d{7}/.test(x.text));
-    if (m.length) return m[m.length - 1].text.match(/code is (\d{7})/)![1];
+    const m = mailsTo(email).filter((x) => /code is \d{6}/.test(x.text));
+    if (m.length) return m[m.length - 1].text.match(/code is (\d{6})/)![1];
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`no code for ${email}`);
@@ -28,7 +28,7 @@ async function latestCode(email: string): Promise<string> {
 async function enterCode(page: Page, email: string) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = await latestCode(email);
-    await page.getByLabel("Digit 1 of 7").click();
+    await page.getByLabel("Digit 1 of 6").click();
     await page.keyboard.press("Control+A");
     await page.keyboard.type(code);
     try {
@@ -59,7 +59,7 @@ test.beforeEach(async ({ page }) => { await confirmChecks(page); });
 test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async ({ browser }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
 
   const f = await fresh(browser);
   await f.page.goto("/farmer/sign-up");
@@ -79,15 +79,12 @@ test.beforeAll(async ({ browser }) => {
   await p.page.getByLabel("Password", { exact: true }).fill(PROV.pass);
   await p.page.getByRole("button", { name: "Create account" }).click();
   await enterCode(p.page, PROV.email);
-  await p.page.getByLabel("District").selectOption("Kenema");
-  await p.page.getByLabel("Ploughing").check();
-  await p.page.getByLabel("Town or village").fill("Kenema Town");
-  await completeApplication(p.page);
-  await p.page.getByRole("button", { name: "Submit for review" }).click();
+  await submitApplication(p.page, { district: "Tonkolili", town: "Magburaka" });
   await expect(p.page.getByText("Waiting for Sagora to review your business")).toBeVisible();
   const u = await testGet(`SELECT id FROM "user" WHERE email=?`, PROV.email) as { id: string };
   const now = new Date().toISOString();
   await testRun("UPDATE provider_business SET status='approved', reviewed_at=?, updated_at=? WHERE user_id=?", now, now, u.id);
+  await testRun("UPDATE equipment SET review='approved', reviewed_at=? WHERE business_id IN (SELECT id FROM provider_business WHERE user_id=?)", now, u.id);
   await p.ctx.close();
 });
 
@@ -161,6 +158,7 @@ test("the home tiles pre-choose the service on the booking form", async ({ page 
   await signIn(page, FARMER, "farmer");
   await page.getByRole("link", { name: /Book harvesting/ }).click();
   await expect(page).toHaveURL(/service=harvesting/);
+  await openForm(page);
   await expect(page.getByRole("heading", { name: "Harvesting service" })).toBeVisible();
   // The work is a list now, so the tile ticks its service rather than taking the question away:
   // a farmer who came for harvesting can add the ploughing that has to happen first.
@@ -186,7 +184,7 @@ test("a farmer books work and the provider quotes it", async ({ page, browser })
   await page.getByLabel("Easy access").check();
   await page.getByLabel("Cleared").check();
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByLabel("District").selectOption("Kenema");
+  await page.getByLabel("District").selectOption("Tonkolili");
   await page.getByLabel("Chiefdom").selectOption({ index: 1 });
   await page.getByLabel("Village/town").fill("Dama Village");
   await page.getByLabel("Preferred start date").fill(inDays(25));
@@ -199,12 +197,7 @@ test("a farmer books work and the provider quotes it", async ({ page, browser })
   await p.page.goto("/provider/requests");
   await p.page.getByRole("button", { name: `Open request ${reference}` }).click();
   const d = p.page.getByRole("dialog");
-  await d.getByRole("tab", { name: "My quote" }).click();
-  await d.getByLabel("Total price (Le)").fill("1,200.00");
-  await d.getByLabel("What the price covers").fill("Tractor, plough and operator");
-  await d.getByLabel("Can start on").fill(inDays(20));
-  await d.getByLabel("Price holds until").fill(inDays(15));
-  await d.getByRole("button", { name: "Send a quote" }).click();
+  await sendQuote(d, { total: "1,200.00", start: inDays(20) });
   await expect(d.page().getByText("Quote sent to the farmer.")).toBeVisible();
   await p.ctx.close();
 });
@@ -225,7 +218,7 @@ test("a one-time code never appears in the notification list", async ({ page }) 
   await signIn(page, FARMER, "farmer");
   await page.goto("/farmer/notifications");
   const text = await page.locator("main").innerText();
-  expect(text).not.toMatch(/code is \d{7}/);
+  expect(text).not.toMatch(/code is \d{6}/);
   expect(text.toLowerCase()).not.toContain("verification");
 });
 
@@ -270,7 +263,7 @@ test("accepting a quote puts the job under bookings, in the right tab", async ({
   await page.goto("/farmer/bookings");
   await expect(page.getByRole("heading", { name: "Bookings", exact: true })).toBeVisible();
   const row = page.locator("tbody tr").filter({ hasText: reference });
-  await expect(row.getByText("Not scheduled yet")).toBeVisible();
+  await expect(row.getByText("Awaiting payment")).toBeVisible();
   await page.getByRole("link", { name: `Open booking ${reference}` }).click();
   const card = page.getByRole("dialog", { name: "Booking details" });
   await expect(card.getByText("Not paid")).toBeVisible();

@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { completeApplication, confirmChecks, pickWork } from "./checks";
+import { submitApplication, confirmChecks, openForm, pickWork } from "./checks";
 import { testGet, testRun } from "./testdb";
 import fs from "node:fs";
 import path from "node:path";
@@ -19,8 +19,8 @@ const mailsTo = (email: string): Mail[] =>
     : [];
 async function latestCode(email: string): Promise<string> {
   for (let i = 0; i < 60; i++) {
-    const m = mailsTo(email).filter((x) => /code is \d{7}/.test(x.text));
-    if (m.length) return m[m.length - 1].text.match(/code is (\d{7})/)![1];
+    const m = mailsTo(email).filter((x) => /code is \d{6}/.test(x.text));
+    if (m.length) return m[m.length - 1].text.match(/code is (\d{6})/)![1];
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`no code for ${email}`);
@@ -28,7 +28,7 @@ async function latestCode(email: string): Promise<string> {
 async function enterCode(page: Page, email: string) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = await latestCode(email);
-    await page.getByLabel("Digit 1 of 7").click();
+    await page.getByLabel("Digit 1 of 6").click();
     await page.keyboard.press("Control+A");
     await page.keyboard.type(code);
     try {
@@ -94,15 +94,12 @@ test.beforeAll(async ({ browser }) => {
   await p.page.getByLabel("Password", { exact: true }).fill(PROVIDER.password);
   await p.page.getByRole("button", { name: "Create account" }).click();
   await enterCode(p.page, PROVIDER.email);
-  await p.page.getByLabel("District").selectOption("Bombali");
-  await p.page.getByLabel("Ploughing").check();
-  await p.page.getByLabel("Town or village").fill("Makeni");
-  await completeApplication(p.page);
-  await p.page.getByRole("button", { name: "Submit for review" }).click();
+  await submitApplication(p.page, { district: "Bombali", town: "Makeni" });
   await expect(p.page.getByText("Waiting for Sagora to review your business")).toBeVisible();
   const u = await testGet(`SELECT id FROM "user" WHERE email=?`, PROVIDER.email) as { id: string };
   const now = new Date().toISOString();
   await testRun("UPDATE provider_business SET status='approved', reviewed_at=?, updated_at=? WHERE user_id=?", now, now, u.id);
+  await testRun("UPDATE equipment SET review='approved', reviewed_at=? WHERE business_id IN (SELECT id FROM provider_business WHERE user_id=?)", now, u.id);
   await p.ctx.close();
 });
 
@@ -126,6 +123,7 @@ test("the booking form refuses incomplete and impossible requests", async ({ pag
   await page.goto("/farmer/book");
   await page.waitForLoadState("networkidle");
   await page.screenshot({ path: `${SHOTS}/15-farmer-book.png`, fullPage: true });
+  await openForm(page);
 
   // The first step will not go on without its answers.
   await page.getByRole("button", { name: "Continue" }).click();
@@ -219,8 +217,8 @@ test("the provider sees the request, filters it, and opens the details", async (
 
   // Quoting opens in the My quote tab.
   await dialog.getByRole("button", { name: "Send a quote" }).click();
-  await expect(dialog.getByLabel("Total price (Le)")).toBeVisible();
-  await dialog.getByRole("button", { name: "Close" }).click();
+  await expect(dialog.getByLabel("Your rate for one working day (Le)")).toBeVisible();
+  await dialog.getByRole("button", { name: "Close", exact: true }).click();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
@@ -324,7 +322,7 @@ test("a farmer cannot withdraw someone else's request, and the book page is clos
 
 test("a farmer edits a request nobody has quoted, in the design's two steps", async ({ page }) => {
   await signInFarmer(page);
-  await book(page, { service: "ploughing", acres: "7", district: "Kono", village: "Edit Village", days: 33 });
+  await book(page, { service: "ploughing", acres: "7", district: "Port Loko", village: "Edit Village", days: 33 });
   await page.getByRole("link", { name: /^SG-/ }).first().click();
   await page.getByRole("link", { name: "Edit request" }).click();
   await expect(page.getByRole("heading", { name: "Edit details" })).toBeVisible();
@@ -341,11 +339,20 @@ test("a farmer edits a request nobody has quoted, in the design's two steps", as
 });
 
 test("a request reaches only the providers covering its district and service", async ({ page }) => {
-  await testRun("UPDATE provider_business SET district='Kono', services=? WHERE email=?", JSON.stringify(["ploughing"]), PROVIDER.email);
+  // Where a provider works is its coverage, one row per district and service. Taking it all out
+  // of service for the moment leaves this provider covering nowhere.
+  const biz = `(SELECT id FROM provider_business WHERE email=?)`;
+  await testRun(`UPDATE provider_coverage SET status='test_off' WHERE status='active' AND business_id=${biz}`, PROVIDER.email);
+  // A business with no coverage rows at all falls back to its setup districts, so one row that is
+  // only waiting for review stands in for "covers nowhere yet".
+  await testRun(`INSERT INTO provider_coverage (business_id, district, service, status, requested_at)
+       SELECT id, 'Port Loko', 'harvesting', 'pending', ? FROM provider_business WHERE email=?
+       ON CONFLICT DO NOTHING`, new Date().toISOString(), PROVIDER.email);
   await signInProvider(page);
   await page.goto("/provider/requests?window=");
   await expect(page.getByRole("cell", { name: "Bombali District" })).toHaveCount(0);
-  await testRun("UPDATE provider_business SET district='', services='[]' WHERE email=?", PROVIDER.email);
+  await testRun(`UPDATE provider_coverage SET status='active' WHERE status='test_off' AND business_id=${biz}`, PROVIDER.email);
+  await testRun(`DELETE FROM provider_coverage WHERE district='Port Loko' AND service='harvesting' AND status='pending' AND business_id=${biz}`, PROVIDER.email);
 });
 
 test("a bad link is not a dead end", async ({ browser }) => {
@@ -368,15 +375,15 @@ test("the farmer checks a summary before the request is sent, with chiefdom, Dry
   await page.getByLabel("Cleared").check();
   await page.getByRole("button", { name: "Continue" }).click();
 
-  await page.getByLabel("District").selectOption("Pujehun");
+  await page.getByLabel("District").selectOption("Port Loko");
   // The chiefdoms are the district's own.
-  await expect(page.getByLabel("Chiefdom").locator("option", { hasText: "Kpaka" })).toHaveCount(1);
+  await expect(page.getByLabel("Chiefdom").locator("option", { hasText: "Maforki" })).toHaveCount(1);
   await expect(page.getByLabel("Chiefdom").locator("option", { hasText: "Makari" })).toHaveCount(0);
   await page.getByLabel("Village/town").fill("Summary Village");
   await page.getByLabel("Preferred start date").fill(inDays(25));
   await page.getByRole("button", { name: "Continue" }).click();
   await expect(page.getByText("Choose your chiefdom")).toBeVisible();
-  await page.getByLabel("Chiefdom").selectOption("Kpaka");
+  await page.getByLabel("Chiefdom").selectOption("Maforki");
   await page.getByRole("button", { name: "Continue" }).click();
 
   // Nothing is saved yet: the summary shows what will be sent.
@@ -385,7 +392,7 @@ test("the farmer checks a summary before the request is sent, with chiefdom, Dry
   await expect(summary).toContainText("Planting");
   await expect(summary).toContainText("Rice");
   await expect(summary).toContainText("Dry");
-  await expect(summary).toContainText("Kpaka");
+  await expect(summary).toContainText("Maforki");
   let rows = await testGet(`SELECT COUNT(*) AS n FROM service_request WHERE village='Summary Village'`) as { n: number | string };
   expect(Number(rows.n)).toBe(0);
 
@@ -393,13 +400,13 @@ test("the farmer checks a summary before the request is sent, with chiefdom, Dry
   await page.getByRole("button", { name: "Edit details" }).click();
   await expect(page.getByLabel("Crop")).toHaveValue("Rice");
   await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByLabel("Chiefdom")).toHaveValue("Kpaka");
+  await expect(page.getByLabel("Chiefdom")).toHaveValue("Maforki");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Send request" }).click();
   await expect(page).toHaveURL(/\/farmer\/requests\?new=SG-/);
 
   rows = await testGet(`SELECT service, crop, land_condition, chiefdom FROM service_request WHERE village='Summary Village'`) as never;
-  expect(rows).toMatchObject({ service: "planting", crop: "Rice", land_condition: "dry", chiefdom: "Kpaka" });
+  expect(rows).toMatchObject({ service: "planting", crop: "Rice", land_condition: "dry", chiefdom: "Maforki" });
 });
 
 test("a request opens as its own page, responses first, and Back goes to the list", async ({ page }) => {
@@ -419,7 +426,7 @@ test("a request opens as its own page, responses first, and Back goes to the lis
   const id = page.url().split("/").pop();
   await page.goto(`/farmer/requests?open=${id}`);
   await expect(page).toHaveURL(new RegExp(`/farmer/requests/${id}$`));
-  await expect(page.locator(".req-hub__head")).toContainText("Pujehun");
+  await expect(page.locator(".req-hub__head")).toContainText("Port Loko");
   await expect(page.getByRole("heading", { name: "People interested in your request" })).toBeVisible();
   // The request's own answers are there, folded away under the responses.
   await page.getByText("Request details", { exact: true }).click();

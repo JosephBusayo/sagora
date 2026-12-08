@@ -84,3 +84,45 @@ test("a sent request is not kept, so the next one starts clean", async ({ page }
   await expect(page.getByRole("checkbox", { checked: true })).toHaveCount(0);
   await expect(page.getByLabel("Land size")).toHaveValue("");
 });
+
+/**
+ * Karim's two draft bugs, as he reported them, on a phone: two services and hectares, through to
+ * step two, then a refresh. Both came back wrong — ploughing dropped, hectares turned into acres.
+ */
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test("two services, hectares and step two all survive a refresh", async ({ page }) => {
+    await page.goto("/request");
+    await openForm(page);
+    await pickWork(page, "ploughing", "planting");
+    await page.getByLabel("Land size").fill("2.5");
+    await page.getByLabel("Unit").selectOption("hectares");
+    // Planting asks which crop.
+    if (await page.getByLabel("Crop").isVisible().catch(() => false)) await page.getByLabel("Crop").fill("Rice");
+    // Whatever else this step asks for once those services are ticked.
+    for (const radio of await page.locator("fieldset").filter({ has: page.locator("input[type=radio]") }).all()) {
+      if (!(await radio.locator("input[type=radio]:checked").count())) await radio.locator("input[type=radio]").first().check();
+    }
+    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByLabel("District").selectOption("Bombali");
+
+    await page.reload();
+    await openForm(page);
+    await expect(workBox(page, "ploughing")).toBeChecked();
+    await expect(workBox(page, "planting")).toBeChecked();
+    await expect(page.getByLabel("Land size")).toHaveValue("2.5");
+    await expect(page.getByLabel("Unit")).toHaveValue("hectares");
+    await page.getByRole("button", { name: "Continue" }).click();
+    await expect(page.getByLabel("District")).toHaveValue("Bombali");
+
+    // Unticking one survives too: the saved list is what is ticked now, not everything ever ticked.
+    await page.reload();
+    await openForm(page);
+    await workBox(page, "planting").uncheck();
+    await page.reload();
+    await openForm(page);
+    await expect(workBox(page, "ploughing")).toBeChecked();
+    await expect(workBox(page, "planting")).not.toBeChecked();
+  });
+});

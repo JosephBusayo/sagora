@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { confirmChecks, completeApplication } from "./checks";
+import { confirmChecks, submitApplication } from "./checks";
 import { testGet, testRun } from "./testdb";
 import fs from "node:fs";
 import path from "node:path";
@@ -25,7 +25,7 @@ async function waitMail(email: string, match: RegExp): Promise<Mail> {
   }
   throw new Error(`no matching email for ${email}`);
 }
-const latestCode = async (email: string) => (await waitMail(email, /code is \d{7}/)).text.match(/code is (\d{7})/)![1];
+const latestCode = async (email: string) => (await waitMail(email, /code is \d{6}/)).text.match(/code is (\d{6})/)![1];
 
 async function signUpAndVerify(page: Page, u: { business: string; phone: string; email: string; password: string }) {
   await page.goto("/provider/sign-up");
@@ -36,7 +36,7 @@ async function signUpAndVerify(page: Page, u: { business: string; phone: string;
   await page.getByRole("button", { name: "Create account" }).click();
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = await latestCode(u.email);
-    await page.getByLabel("Digit 1 of 7").click();
+    await page.getByLabel("Digit 1 of 6").click();
     await page.keyboard.press("Control+A");
     await page.keyboard.type(code);
     try {
@@ -59,6 +59,7 @@ async function approve(email: string) {
   const u = await testGet(`SELECT id FROM "user" WHERE email=?`, email) as { id: string };
   const now = new Date().toISOString();
   await testRun("UPDATE provider_business SET status='approved', reviewed_at=?, updated_at=? WHERE user_id=?", now, now, u.id);
+  await testRun("UPDATE equipment SET review='approved', reviewed_at=? WHERE business_id IN (SELECT id FROM provider_business WHERE user_id=?)", now, u.id);
 }
 async function fresh(browser: Browser) {
   const ctx = await browser.newContext({ viewport: { width: 1728, height: 1117 } });
@@ -81,11 +82,7 @@ test("an unapproved provider cannot reach the workspace", async ({ page }) => {
 test("once approved, the workspace opens on the designed screens", async ({ page }) => {
   // Complete setup, then approve (the staff path is covered in provider-setup.spec.ts).
   await signIn(page, OWNER.email, OWNER.password);
-  await page.getByLabel("District").selectOption("Bombali");
-  await page.getByLabel("Ploughing").check();
-  await page.getByLabel("Town or village").fill("Makeni");
-  await completeApplication(page);
-  await page.getByRole("button", { name: "Submit for review" }).click();
+  await submitApplication(page, { district: "Bombali", town: "Makeni" });
   await approve(OWNER.email);
 
   await page.goto("/provider/settings");

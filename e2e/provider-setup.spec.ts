@@ -19,7 +19,7 @@ const mailsTo = (email: string): Mail[] =>
 async function latestCode(email: string): Promise<string> {
   for (let i = 0; i < 50; i++) {
     const m = mailsTo(email);
-    if (m.length) return m[m.length - 1].text.match(/code is (\d{7})/)![1];
+    if (m.length) return m[m.length - 1].text.match(/code is (\d{6})/)![1];
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`no email for ${email}`);
@@ -28,7 +28,7 @@ async function latestCode(email: string): Promise<string> {
 async function enterCode(page: Page, email: string) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = await latestCode(email);
-    await page.getByLabel("Digit 1 of 7").click();
+    await page.getByLabel("Digit 1 of 6").click();
     await page.keyboard.press("Control+A");
     await page.keyboard.type(code);
     try {
@@ -57,7 +57,7 @@ async function passStaffCheck(page: Page, email: string, landing: string) {
   if (!/\/staff\/verify$/.test(page.url())) return;
   for (let attempt = 0; attempt < 3; attempt++) {
     const c = await latestCode(email);
-    await page.getByLabel("Digit 1 of 7").click();
+    await page.getByLabel("Digit 1 of 6").click();
     await page.keyboard.press("Control+A");
     await page.keyboard.type(c);
     try {
@@ -100,13 +100,24 @@ test("submitting an incomplete form is refused with clear messages", async ({ pa
   await page.getByLabel("Password", { exact: true }).fill(P.password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/setup$/);
+  // Step one will not let go without the business type.
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("Choose what kind of business this is.")).toBeVisible();
+  await page.locator("select[name=businessType]").selectOption("individual");
+  await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Submit for review" }).click();
-  await expect(page.getByText("Choose your district")).toBeVisible();
-  await expect(page.getByText("Choose at least one service")).toBeVisible();
-  // Every missing part is named, documents included, and nothing reaches review.
+  // Refused, and sent back to the first step with something wrong, with every missing part named.
   await expect(page.getByText(/Still needed in: .*Documents/)).toBeVisible();
-  await expect(page.getByText("Add: ID of the person in charge")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "About your business" })).toBeVisible();
+  await expect(page.getByText("Add: Business registration document")).toBeVisible();
   await expect(page.getByText("Name the person who can offer and allocate your equipment")).toBeVisible();
+  // The answer already given survives the refusal.
+  await expect(page.locator("select[name=businessType]")).toHaveValue("individual");
+  await page.locator("[name=authorisedName]").fill("Test Owner");
+  await page.locator("[name=authorisedRole]").fill("Owner");
+  await page.locator("select[name=district]").selectOption("Bombali");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("Add at least one machine before sending this for review.")).toBeVisible();
   // And where the money goes: nobody is approved with nowhere to pay them.
   await expect(page.getByText("Add the account Sagora should pay you into.")).toBeVisible();
 });
@@ -116,8 +127,6 @@ test("provider submits, sees a specific waiting state, and can no longer edit", 
   await page.getByLabel("Email").fill(P.email);
   await page.getByLabel("Password", { exact: true }).fill(P.password);
   await page.getByRole("button", { name: "Sign in" }).click();
-  await page.getByLabel("District").selectOption("Bombali");
-  await page.getByLabel("Ploughing").check();
   await completeApplication(page);
   await page.getByRole("button", { name: "Submit for review" }).click();
   await expect(page.getByRole("heading", { name: "Waiting for Sagora to review your business" })).toBeVisible();
@@ -183,7 +192,7 @@ test("staff asks for changes, provider fixes and resubmits, staff approves", asy
   const again = s.page.locator("section").filter({ hasText: P.email });
   await expect(again).toBeVisible();
   await s.page.waitForLoadState("networkidle");
-  await again.getByRole("button", { name: "Approve" }).click();
+  await again.locator("button[name=decision][value=approved]").click();
   await expect(s.page.locator("section").filter({ hasText: P.email })).toHaveCount(0);
   await s.page.goto("/staff/providers");
   await expect(s.page.locator("section").filter({ hasText: P.email })).toHaveCount(0);

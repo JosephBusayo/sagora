@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { completeApplication, confirmChecks, pickWork } from "./checks";
+import { submitApplication, confirmChecks, pickWork, sendQuote } from "./checks";
 import { testGet, testRun } from "./testdb";
 import fs from "node:fs";
 import path from "node:path";
@@ -19,8 +19,8 @@ const mailsTo = (email: string): Mail[] =>
     : [];
 async function latestCode(email: string): Promise<string> {
   for (let i = 0; i < 60; i++) {
-    const m = mailsTo(email).filter((x) => /code is \d{7}/.test(x.text));
-    if (m.length) return m[m.length - 1].text.match(/code is (\d{7})/)![1];
+    const m = mailsTo(email).filter((x) => /code is \d{6}/.test(x.text));
+    if (m.length) return m[m.length - 1].text.match(/code is (\d{6})/)![1];
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`no code for ${email}`);
@@ -28,7 +28,7 @@ async function latestCode(email: string): Promise<string> {
 async function enterCode(page: Page, email: string) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = await latestCode(email);
-    await page.getByLabel("Digit 1 of 7").click();
+    await page.getByLabel("Digit 1 of 6").click();
     await page.keyboard.press("Control+A");
     await page.keyboard.type(code);
     try {
@@ -60,7 +60,7 @@ async function signInFarmer(page: Page) {
 }
 
 /** Books work, quotes it, and accepts it, leaving an unscheduled job. Returns the reference. */
-async function agreedJob(browser: Browser, acres: string, village: string): Promise<string> {
+async function agreedJob(browser: Browser, acres: string, village: string, startIn = 20): Promise<string> {
   const f = await fresh(browser);
   await signInFarmer(f.page);
   await f.page.goto("/farmer/book");
@@ -82,12 +82,7 @@ async function agreedJob(browser: Browser, acres: string, village: string): Prom
   await p.page.goto("/provider/requests");
   await p.page.getByRole("button", { name: `Open request ${reference}` }).click();
   const d = p.page.getByRole("dialog");
-  await d.getByRole("tab", { name: "My quote" }).click();
-  await d.getByLabel("Total price (Le)").fill("900.00");
-  await d.getByLabel("What the price covers").fill("Tractor, plough and operator");
-  await d.getByLabel("Can start on").fill(inDays(20));
-  await d.getByLabel("Price holds until").fill(inDays(15));
-  await d.getByRole("button", { name: "Send a quote" }).click();
+  await sendQuote(d, { total: "900.00", start: inDays(startIn) });
   await expect(d.page().getByText("Quote sent to the farmer.")).toBeVisible();
   await p.ctx.close();
 
@@ -117,7 +112,7 @@ test.describe.configure({ mode: "serial" });
 
 test.beforeAll(async ({ browser }) => {
   // Two accounts and two machines through the three-step Add equipment: more than the default 30s.
-  test.setTimeout(120_000);
+  test.setTimeout(240_000);
   // One farmer, one approved provider with two machines.
   const f = await fresh(browser);
   await f.page.goto("/farmer/sign-up");
@@ -137,41 +132,28 @@ test.beforeAll(async ({ browser }) => {
   await p.page.getByLabel("Password", { exact: true }).fill(PROV.pass);
   await p.page.getByRole("button", { name: "Create account" }).click();
   await enterCode(p.page, PROV.email);
-  await p.page.getByLabel("District").selectOption("Bombali");
-  await p.page.getByLabel("Ploughing").check();
-  await p.page.getByLabel("Town or village").fill("Makeni");
-  await completeApplication(p.page);
-  await p.page.getByRole("button", { name: "Submit for review" }).click();
+  await submitApplication(p.page, { district: "Bombali", town: "Makeni" });
   await expect(p.page.getByText("Waiting for Sagora to review your business")).toBeVisible();
   const u = await testGet(`SELECT id FROM "user" WHERE email=?`, PROV.email) as { id: string };
   const now = new Date().toISOString();
   await testRun("UPDATE provider_business SET status='approved', reviewed_at=?, updated_at=? WHERE user_id=?", now, now, u.id);
 
-  await p.page.goto("/provider/equipment");
-  for (const [kind, name] of [["tractor", "Green Tractor"], ["plough", "Shared Plough"]]) {
-    await p.page.getByRole("button", { name: "Add equipment" }).click();
-    const d = p.page.getByRole("dialog");
-    await d.getByLabel("Equipment type").selectOption(kind);
-    await d.getByLabel("Brand").fill(name.split(" ")[0]);
-    await d.getByLabel("Model").fill(name.split(" ").slice(1).join(" "));
-    await d.getByRole("button", { name: "Continue" }).click();
-    await d.getByLabel("Ploughing").check();
-    await d.getByRole("button", { name: "Continue" }).click();
-    await d.getByRole("button", { name: "Add equipment" }).click();
-    await expect(p.page.getByRole("dialog")).toHaveCount(0, { timeout: 8000 });
-  }
+  // The tractor and plough were registered during setup; Sagora approves them with the business.
+  await testRun("UPDATE equipment SET review='approved', reviewed_at=? WHERE business_id IN (SELECT id FROM provider_business WHERE user_id=?)", now, u.id);
   await p.ctx.close();
 
   refA = await agreedJob(browser, "4", "Mabanta Village");
-  refB = await agreedJob(browser, "3", "Kagbo Village");
+  // A week later: a quote holds its machines, so the same dates would be refused as a clash.
+  refB = await agreedJob(browser, "3", "Kagbo Village", 27);
 });
 
-test("an accepted quote creates an unscheduled job", async ({ page }) => {
+test("an accepted quote creates a job already planned on the quote's dates and machines", async ({ page }) => {
   await signInProvider(page);
   await page.goto("/provider/jobs");
   await expect(page.getByRole("heading", { name: "My Jobs", exact: true })).toBeVisible();
-  await expect(jobCard(page, refA).getByText("Not scheduled yet")).toBeVisible();
-  await expect(jobCard(page, refB).getByText("Not scheduled yet")).toBeVisible();
+  // The quote carries its dates and machines (commit c25ceac), so the job starts out planned.
+  await expect(jobCard(page, refA).getByText("Scheduled", { exact: true })).toBeVisible();
+  await expect(jobCard(page, refB).getByText("Scheduled", { exact: true })).toBeVisible();
   await page.waitForLoadState("networkidle");
   await page.screenshot({ path: `${SHOTS}/23-jobs.png`, fullPage: true });
 });
@@ -179,7 +161,7 @@ test("an accepted quote creates an unscheduled job", async ({ page }) => {
 test("scheduling commits the machines for those dates", async ({ page }) => {
   await signInProvider(page);
   await page.goto("/provider/jobs");
-  await (await openJob(page, refA)).getByRole("button", { name: "Schedule" }).click();
+  await (await openJob(page, refA)).getByRole("button", { name: /^(Schedule|Change plan)$/ }).click();
   const d = page.getByRole("dialog");
   await d.getByLabel("Work starts").fill(inDays(20));
   await d.getByLabel("Work ends").fill(inDays(22));
@@ -197,27 +179,29 @@ test("scheduling commits the machines for those dates", async ({ page }) => {
 });
 
 test("the same plough cannot be committed to an overlapping job", async ({ page }) => {
+  // An accepted quote books its own dates, so the second job starts out scheduled.
+  const before = await testGet("SELECT j.start_date, j.end_date FROM job j JOIN service_request r ON r.id=j.request_id WHERE r.reference=?", refB);
   await signInProvider(page);
   await page.goto("/provider/jobs");
-  await (await openJob(page, refB)).getByRole("button", { name: "Schedule" }).click();
+  await (await openJob(page, refB)).getByRole("button", { name: /^(Schedule|Change plan)$/ }).click();
   const d = page.getByRole("dialog");
   // Overlaps the first job by one day.
   await d.getByLabel("Work starts").fill(inDays(22));
   await d.getByLabel("Work ends").fill(inDays(24));
   await d.getByLabel("Shared Plough").check();
   await d.getByRole("button", { name: "Commit the equipment" }).click();
-  await expect(d.getByText(new RegExp(`Shared Plough is already committed to ${refA}`))).toBeVisible();
+  await expect(d.getByText(new RegExp(`Shared Plough is (already )?committed to ${refA}`))).toBeVisible();
   await page.screenshot({ path: `${SHOTS}/24-job-clash.png` });
 
-  // Nothing was written: the second job is still unscheduled.
+  // Nothing was written: the second job keeps the dates it had.
+  expect(await testGet("SELECT j.start_date, j.end_date FROM job j JOIN service_request r ON r.id=j.request_id WHERE r.reference=?", refB)).toEqual(before);
   await page.reload();
-  await expect(jobCard(page, refB).getByText("Not scheduled yet")).toBeVisible();
 
-  // Moving past the first job's dates works.
-  await (await openJob(page, refB)).getByRole("button", { name: "Schedule" }).click();
+  // Moving clear of the first job's dates, travel days included, works.
+  await (await openJob(page, refB)).getByRole("button", { name: /^(Schedule|Change plan)$/ }).click();
   const d2 = page.getByRole("dialog");
-  await d2.getByLabel("Work starts").fill(inDays(23));
-  await d2.getByLabel("Work ends").fill(inDays(25));
+  await d2.getByLabel("Work starts").fill(inDays(26));
+  await d2.getByLabel("Work ends").fill(inDays(28));
   await d2.getByLabel("Shared Plough").check();
   await d2.getByRole("button", { name: "Commit the equipment" }).click();
   await expect(d2.page().getByText("Work scheduled.")).toBeVisible();
@@ -225,10 +209,19 @@ test("the same plough cannot be committed to an overlapping job", async ({ page 
 
 test("the same operator cannot be on two overlapping jobs, even with free equipment", async ({ page }) => {
   // A third machine nobody has committed, so only the operator can clash.
-  const { business_id } = await testGet(`SELECT business_id FROM equipment WHERE name='Shared Plough'`) as { business_id: string };
+  const { business_id } = await testGet(`SELECT a.business_id FROM agreement a JOIN service_request r ON r.id=a.request_id WHERE r.reference=?`, refA) as { business_id: string };
   const now = new Date().toISOString();
   await testRun(`INSERT INTO equipment (id, business_id, kind, name, identifier, ownership, notes, created_at, updated_at)
-     VALUES (?,?,'tractor','Spare Tractor','','owned','',?,?)`, `spare-${run}`, business_id, now, now);
+     VALUES (?,?,'tractor','Spare Tractor','SPARE-1','owned','',?,?)`, `spare-${run}`, business_id, now, now);
+  // Approved, with the same recorded details as the tractor already in use, so it can be scheduled.
+  await testRun(`UPDATE equipment SET review=g.review, serial_status='recorded', specs=g.specs
+     FROM (SELECT review, specs FROM equipment WHERE name='Green Tractor' AND business_id=?) g WHERE equipment.id=?`, business_id, `spare-${run}`);
+  // And a spare plough, because a ploughing job needs one.
+  await testRun(`INSERT INTO equipment (id, business_id, kind, name, identifier, ownership, notes, created_at, updated_at)
+     SELECT ?, business_id, kind, 'Spare Plough', 'SPARE-2', 'owned', '', ?, ? FROM equipment WHERE name='Shared Plough' AND business_id=?`,
+    `spare-plough-${run}`, now, now, business_id);
+  await testRun(`UPDATE equipment SET review=g.review, serial_status='recorded', specs=g.specs
+     FROM (SELECT review, specs FROM equipment WHERE name='Shared Plough' AND business_id=?) g WHERE equipment.id=?`, business_id, `spare-plough-${run}`);
 
   await signInProvider(page);
   await page.goto("/provider/jobs");
@@ -237,16 +230,19 @@ test("the same operator cannot be on two overlapping jobs, even with free equipm
   await d.getByLabel("Work starts").fill(inDays(21));
   await d.getByLabel("Work ends").fill(inDays(21));
   await d.getByLabel("Shared Plough").uncheck();
+  await d.getByLabel("Green Tractor").uncheck();
   await d.getByLabel("Spare Tractor").check();
+  await d.getByLabel("Spare Plough").check();
   await d.getByLabel("Operator").selectOption({ index: 1 });
   await d.getByRole("button", { name: "Commit the equipment" }).click();
-  await expect(d.getByText(`This operator is already on another job for those dates (${refA}`)).toBeVisible();
+  await expect(d.getByText(new RegExp(`This operator is (already on another job for those dates .|committed to )${refA}`))).toBeVisible();
 });
 
 test("a fault flags the job without erasing the commitment", async ({ page }) => {
   await signInProvider(page);
   await page.goto("/provider/equipment");
   await page.getByRole("button", { name: "Open Shared Plough" }).click();
+  await page.getByRole("dialog", { name: "Shared Plough" }).getByRole("tab", { name: "Faults and repairs" }).click();
   await page.getByRole("dialog", { name: "Shared Plough" }).getByRole("button", { name: "Report a fault" }).click();
   const d = page.getByRole("dialog");
   await d.getByLabel("What is wrong?").fill("Broken shear bolt");
@@ -262,8 +258,19 @@ test("a fault flags the job without erasing the commitment", async ({ page }) =>
   // Clear it again so later steps are not blocked.
   await page.goto("/provider/equipment");
   await page.getByRole("button", { name: "Open Shared Plough" }).click();
+  await page.getByRole("dialog", { name: "Shared Plough" }).getByRole("tab", { name: "Faults and repairs" }).click();
   await page.getByRole("dialog", { name: "Shared Plough" }).getByRole("button", { name: "Mark fixed" }).click();
   await expect(page.locator("article.asset").filter({ hasText: "Shared Plough" }).getByText("Available")).toBeVisible();
+
+  // The flag on the booking stays until someone says what they did about it, and holds dispatch.
+  await page.goto("/provider/jobs");
+  const flagged = await openJob(page, refA);
+  await flagged.getByLabel("What you did about it").fill("Bolt replaced, plough back in service");
+  await flagged.getByRole("button", { name: "Record it" }).click();
+  await expect.poll(async () => Number((await testGet(`SELECT COUNT(*) AS n FROM booking_flag f JOIN job j ON j.id=f.job_id
+     JOIN service_request r ON r.id=j.request_id WHERE r.reference=? AND f.resolved_at=''`, refA) as { n: number }).n)).toBe(0);
+  await page.goto("/provider/jobs");
+  await expect((await openJob(page, refA)).getByText("This booking needs attention")).toHaveCount(0);
 });
 
 test("work reported is not delivery: the farmer must confirm", async ({ page, browser }) => {

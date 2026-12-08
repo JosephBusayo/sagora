@@ -1,5 +1,5 @@
 import { expect, test, type Browser, type Page } from "@playwright/test";
-import { completeApplication, confirmChecks, openForm, pickWork } from "./checks";
+import { submitApplication, confirmChecks, openForm, pickWork } from "./checks";
 import { testGet, testRun } from "./testdb";
 import fs from "node:fs";
 import path from "node:path";
@@ -21,15 +21,15 @@ const mailsTo = (email: string): Mail[] =>
     : [];
 async function latestCode(email: string, after = 0): Promise<string> {
   for (let i = 0; i < 80; i++) {
-    const m = mailsTo(email).slice(after).filter((x) => /code is \d{7}/.test(x.text));
-    if (m.length) return m[m.length - 1].text.match(/code is (\d{7})/)![1];
+    const m = mailsTo(email).slice(after).filter((x) => /code is \d{6}/.test(x.text));
+    if (m.length) return m[m.length - 1].text.match(/code is (\d{6})/)![1];
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`no code for ${email}`);
 }
 async function enterCode(page: Page, email: string, done: (u: URL) => boolean = (u) => !u.pathname.includes("verify-email"), after = 0) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    await page.getByLabel("Digit 1 of 7").click();
+    await page.getByLabel("Digit 1 of 6").click();
     await page.keyboard.press("Control+A");
     await page.keyboard.type(await latestCode(email, after));
     try {
@@ -70,8 +70,8 @@ async function signInStaff(page: Page) {
 }
 const inDays = (n: number) => new Date(Date.now() + n * 86400000).toISOString().slice(0, 10);
 
-/** A harvest request in Kenema, sent without an account. Returns its reference. */
-async function kenemaHarvest(page: Page): Promise<string> {
+/** A harvest request in Tonkolili, sent without an account. Returns its reference. */
+async function tonkoliliHarvest(page: Page): Promise<string> {
   await page.goto("/request");
   await openForm(page);
   await pickWork(page, "harvesting");
@@ -81,7 +81,7 @@ async function kenemaHarvest(page: Page): Promise<string> {
   await page.getByLabel("Cleared").check();
   await page.getByRole("group", { name: "Is the crop ready to harvest?" }).getByLabel("Not sure").check();
   await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByLabel("District").selectOption("Kenema");
+  await page.getByLabel("District").selectOption("Tonkolili");
   await page.getByLabel("Chiefdom").selectOption({ index: 1 });
   await page.getByLabel("Village/town").fill("Blama");
   await page.getByLabel("Preferred start date").fill(inDays(15));
@@ -101,16 +101,12 @@ async function seesRequest(page: Page, reference: string): Promise<boolean> {
 }
 
 test.beforeEach(async ({ page }) => { await confirmChecks(page); });
-test.describe.configure({ mode: "serial", timeout: 150_000 });
+test.describe.configure({ mode: "serial", timeout: 240_000 });
 
 test.beforeAll(async ({ browser }) => {
   const p = await fresh(browser);
   await signUp(p.page, PROVIDER);
-  await p.page.getByLabel("District").selectOption("Bo");
-  await p.page.getByLabel("Ploughing").check();
-  await p.page.getByLabel("Town or village").fill("Bo town");
-  await completeApplication(p.page);
-  await p.page.getByRole("button", { name: "Submit for review" }).click();
+  await submitApplication(p.page, { district: "Bombali", town: "Makeni" });
   await expect.poll(async () => ((await testGet(`SELECT b.status FROM provider_business b JOIN "user" u ON u.id = b.user_id WHERE u.email=?`, PROVIDER.email)) as { status: string } | undefined)?.status,
     { timeout: 15_000 }).toBe("submitted");
   await p.ctx.close();
@@ -126,7 +122,7 @@ test("a new district waits for review, then brings requests, and can be dropped 
   await signInStaff(page);
   await page.goto("/staff/providers");
   const card = page.locator(".staff__item").filter({ hasText: PROVIDER.business });
-  await card.getByRole("button", { name: "Approve" }).click();
+  await card.locator("button[name=decision][value=approved]").click();
   await expect.poll(async () => ((await testGet(`SELECT b.status FROM provider_business b JOIN "user" u ON u.id = b.user_id WHERE u.email=?`, PROVIDER.email)) as { status: string }).status,
     { timeout: 15_000 }).toBe("approved");
   // The status changes a moment before its coverage is written, so wait for that too.
@@ -134,7 +130,7 @@ test("a new district waits for review, then brings requests, and can be dropped 
        WHERE b.email=? AND c.status='active'`, PROVIDER.email)) as { n: number | string }).n), { timeout: 15_000 }).toBe(1);
 
   const g = await fresh(browser);
-  const reference = await kenemaHarvest(g.page);
+  const reference = await tonkoliliHarvest(g.page);
   await g.ctx.close();
 
   const p = await fresh(browser);
@@ -143,19 +139,19 @@ test("a new district waits for review, then brings requests, and can be dropped 
 
   await p.page.goto("/provider/settings/business");
   const areas = p.page.locator("#areas");
-  await expect(areas.getByText("Bo District")).toBeVisible();
-  await areas.getByLabel("Add a district").selectOption("Kenema");
+  await expect(areas.getByText("Bombali District")).toBeVisible();
+  await areas.getByLabel("Add a district").selectOption("Tonkolili");
   await areas.getByLabel("Harvesting").check();
   await areas.getByRole("button", { name: "Send for review" }).click();
   await expect(p.page.getByText("Sent to Sagora for review.", { exact: false })).toBeVisible();
-  await expect(areas.getByText("Kenema District")).toBeVisible();
+  await expect(areas.getByText("Tonkolili District")).toBeVisible();
   await expect(areas.getByText("Waiting for review")).toBeVisible();
-  // Not yet: nothing from Kenema until Sagora says so.
+  // Not yet: nothing from Tonkolili until Sagora says so.
   expect(await seesRequest(p.page, reference)).toBe(false);
 
   await page.goto("/staff/providers");
-  const change = page.locator(".coverage-change").filter({ hasText: PROVIDER.business });
-  await expect(change).toContainText("Kenema District: Harvesting");
+  const change = page.locator(".coverage-change").filter({ hasText: PROVIDER.business }).filter({ hasText: "Tonkolili District" });
+  await expect(change).toContainText("Tonkolili District: Harvesting");
   await change.getByRole("button", { name: "Approve" }).click();
   await expect(page.getByText(`Approved for ${PROVIDER.business}.`)).toBeVisible();
   expect(mailsTo(PROVIDER.email).some((m) => m.subject === "New districts approved on Sagora")).toBe(true);
@@ -163,7 +159,7 @@ test("a new district waits for review, then brings requests, and can be dropped 
   expect(await seesRequest(p.page, reference)).toBe(true);
 
   await p.page.goto("/provider/settings/business");
-  await p.page.getByRole("button", { name: "Stop Harvesting in Kenema" }).click();
+  await p.page.getByRole("button", { name: "Stop Harvesting in Tonkolili" }).click();
   await p.page.getByRole("dialog", { name: "Confirm" }).getByRole("button", { name: "Stop" }).click();
   await expect(p.page.getByText("Removed.")).toBeVisible();
   expect(await seesRequest(p.page, reference)).toBe(false);

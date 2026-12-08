@@ -20,7 +20,7 @@ const mailsTo = (email: string): Mail[] =>
 async function latestCode(email: string, min = 1): Promise<string> {
   for (let i = 0; i < 60; i++) {
     const m = mailsTo(email);
-    if (m.length >= min) return m[m.length - 1].text.match(/code is (\d{7})/)![1];
+    if (m.length >= min) return m[m.length - 1].text.match(/code is (\d{6})/)![1];
     await new Promise((r) => setTimeout(r, 100));
   }
   throw new Error(`no email for ${email}`);
@@ -28,7 +28,7 @@ async function latestCode(email: string, min = 1): Promise<string> {
 async function enterCode(page: Page, email: string, min = 1) {
   for (let attempt = 0; attempt < 3; attempt++) {
     const code = await latestCode(email, min);
-    await page.getByLabel("Digit 1 of 7").click();
+    await page.getByLabel("Digit 1 of 6").click();
     await page.keyboard.press("Control+A");
     await page.keyboard.type(code);
     try {
@@ -135,7 +135,7 @@ test("farmer password reset returns to the farmer sign-in, not the provider one"
   await expect(page).toHaveURL(/\/farmer\/verify-email$/);
 
   const code = await latestCode(F.email, before + 1);
-  await page.getByLabel("Digit 1 of 7").click();
+  await page.getByLabel("Digit 1 of 6").click();
   await page.keyboard.type(code);
   await expect(page).toHaveURL(/\/farmer\/reset-password$/);
 
