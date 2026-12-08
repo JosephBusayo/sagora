@@ -18,6 +18,7 @@ import {
   IconCalendar2,
   IconCalendarRepeat,
   IconChevronRight,
+  IconCrossMedium,
   IconDotGrid1x3Horizontal,
   IconFileDownload,
   IconGarage,
@@ -59,6 +60,7 @@ const ICONS = {
   logout: IconArrowBoxLeft,
   search: IconMagnifyingGlass,
   chevron: IconChevronRight,
+  close: IconCrossMedium,
   // "See all" in the design is a diagonal arrow, not a chevron: it leaves this screen.
   arrowOut: IconArrowUpRight,
   store: IconStore1,

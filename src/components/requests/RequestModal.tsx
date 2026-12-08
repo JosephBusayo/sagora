@@ -8,6 +8,7 @@ import { InspectionForm, type MyInspection } from "./InspectionForm";
 import { VisitPanel } from "./VisitPanel";
 import { acceptVisitAction, suggestVisitAction } from "@/app/(platform)/provider/(app)/requests/quote-actions";
 import { landSize } from "@/lib/land-size";
+import { ModalClose } from "@/components/app/ModalClose";
 
 export type RequestDetail = {
   id: string;
@@ -98,6 +99,7 @@ export function RequestModal({ request, myQuote, job, assets, operators, respons
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="modal modal--request" role="dialog" aria-modal="true" aria-labelledby="req-title" ref={ref}>
+        <ModalClose onClose={close} />
         {/* Three concentric circles, each a lighter shade outwards, as in the design. */}
         <div className="modal__banner" aria-hidden="true">
           <span className="banner__ring banner__outer" />

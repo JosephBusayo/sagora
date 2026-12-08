@@ -193,9 +193,24 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
    */
   const checkStep = () => {
     if (steps.step === 0) {
-      if (pack) return "";
+      // QA-04: the same lines the server draws, drawn here, so a rate of -1 or a start date in the
+      // past is caught on this step rather than after the provider has reached the final review.
+      const form = document.querySelector<HTMLFormElement>("form.quote-form") ?? undefined;
+      const read = (name: string) => (form?.elements.namedItem(name) as HTMLInputElement | null)?.value.trim() ?? "";
+      const positive = (x: string) => /^\d[\d,]*(\.\d{1,2})?$/.test(x) && Number(x.replace(/,/g, "")) > 0;
+      const past = (d: string) => Boolean(d) && d < today();
+      if (pack) {
+        for (const stage of stages) {
+          const r = read(`stage-${stage.id}-rate`);
+          if (r && !positive(r)) return `Enter a rate above zero for ${stage.serviceLabel.toLowerCase()}.`;
+          if (past(read(`stage-${stage.id}-start`))) return "Choose a start date from today on.";
+        }
+        return "";
+      }
       if (!rate.trim()) return "Enter your rate for one working day.";
+      if (!positive(rate.trim())) return "Enter a rate above zero.";
       if (!days.trim() || Number(days) < 1) return "Enter how many days the work will take.";
+      if (past(read("startDate"))) return "Choose a start date from today on.";
       return "";
     }
     if (steps.step === 1 && assets.length > 0 && chosen.size === 0 && !document.querySelector<HTMLInputElement>('input[name="assetIds"]:checked')) {

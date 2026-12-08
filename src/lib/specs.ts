@@ -54,7 +54,7 @@ const POWER: Spec = {
 
 const POWER_NEEDED: Spec = {
   id: "powerNeeded", label: "Power needed to pull it", kind: "number", unit: "hp",
-  hint: "The minimum tractor this works behind. The handover asks for the basis as well as the figure.",
+  hint: "Enter the minimum tractor power required and where this figure comes from, such as the manufacturer's manual.",
   critical: true,
 };
 

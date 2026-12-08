@@ -44,8 +44,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
   const paidFor = new Map<string, number>();
   for (const t of rows) paidFor.set(t.requestId, Math.max(paidFor.get(t.requestId) ?? 0, t.paidMinor));
   const owed = (await bookingsForFarmer(farmer.id))
-    .map((b) => ({ booking: b, due: b.amountMinor - (paidFor.get(b.requestId) ?? 0) }))
-    .filter((o) => o.booking.amountMinor > 0 && o.due > 0);
+    .map((b) => ({ booking: b, due: b.totalMinor - (paidFor.get(b.requestId) ?? 0) }))
+    // A cancelled booking owes nothing: QA-01, SG-1051 still listed Le220 here after cancelling.
+    .filter((o) => o.booking.status !== "cancelled" && o.booking.amountMinor > 0 && o.due > 0);
   const sp = await searchParams;
   // The design's Payment details window: the work the money was for, and where it stands.
   const open = rows.find((t) => keyOf(t) === sp.open);
@@ -79,7 +80,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ o
                   <tr key={booking.id}>
                     <td>{booking.reference}</td>
                     <td>{serviceLabel(booking.service)}</td>
-                    <td>{formatAmount(booking.amountMinor)}</td>
+                    <td>{formatAmount(booking.totalMinor)}</td>
                     <td><strong>{formatAmount(due)}</strong></td>
                     <td className="table__go">
                       <Link href={`/farmer/requests/${booking.requestId}`} aria-label={`Pay for ${booking.reference}`}>

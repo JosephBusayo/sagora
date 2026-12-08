@@ -21,7 +21,9 @@ const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 /** The form drives these itself; restoring them would fight it. */
 const SKIP = new Set(["step", "requestId", "submissionKey", "directTo"]);
 
-type Draft = { at: number; values: Record<string, string> };
+/** A tick-box group keeps every box ticked, so it is saved as a list; everything else is one value. */
+type Value = string | string[];
+type Draft = { at: number; values: Record<string, Value> };
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
 
@@ -34,7 +36,7 @@ function controls(form: HTMLFormElement): Control[] {
   );
 }
 
-export function readDraft(key: string): Record<string, string> | null {
+export function readDraft(key: string): Record<string, Value> | null {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return null;
@@ -57,12 +59,27 @@ export function readDraft(key: string): Record<string, string> | null {
 export function saveDraft(key: string, form: HTMLFormElement): void {
   try {
     const values = { ...(readDraft(key) ?? {}) };
+    const boxes = new Set<string>();
     for (const field of controls(form)) {
-      if (field instanceof HTMLInputElement && (field.type === "radio" || field.type === "checkbox")) {
+      if (field instanceof HTMLInputElement && field.type === "checkbox") {
+        // Every ticked box, not the last one. Saving one value per name is what dropped ploughing
+        // when ploughing and planting were both ticked (Karim, Dec 2026). A group on screen with
+        // nothing ticked is saved empty, so unticking survives a reload too.
+        if (!boxes.has(field.name)) { boxes.add(field.name); values[field.name] = []; }
+        if (field.checked) (values[field.name] as string[]).push(field.value);
+        continue;
+      }
+      if (field instanceof HTMLInputElement && field.type === "radio") {
         if (field.checked) values[field.name] = field.value;
         continue;
       }
       if (field instanceof HTMLInputElement && field.type === "hidden") continue;
+      // A choice still on what the page gave it is not an answer; one the person changed is.
+      // Kept apart so restoring never overrides a choice the server or a voice note made.
+      if (field instanceof HTMLSelectElement && field.value === defaultOf(field)) {
+        delete values[field.name];
+        continue;
+      }
       values[field.name] = field.value;
     }
     localStorage.setItem(key, JSON.stringify({ at: Date.now(), values } satisfies Draft));
@@ -98,14 +115,30 @@ function setValue(field: Control, value: string): void {
 export function restoreDraft(key: string, form: HTMLFormElement): void {
   const values = readDraft(key);
   if (!values) return;
-  for (const field of controls(form)) {
+  const fields = controls(form);
+  // A tick-box group that already has a tick was filled by the server or a voice note, which is
+  // newer than the draft, so it is left as it is — the same rule as a text field with a value.
+  const filled = new Set(fields.filter((f) => f instanceof HTMLInputElement && f.type === "checkbox" && f.checked).map((f) => f.name));
+  for (const field of fields) {
     const saved = values[field.name];
     if (saved === undefined) continue;
+    if (field instanceof HTMLInputElement && field.type === "checkbox" && filled.has(field.name)) continue;
     if (field instanceof HTMLInputElement && (field.type === "radio" || field.type === "checkbox")) {
-      const want = field.value === saved;
-      if (field.checked !== want) {
-        field.checked = want;
-        if (want) field.dispatchEvent(new Event("change", { bubbles: true }));
+      // Drafts saved before tick-boxes were kept as lists hold a single value.
+      const want = Array.isArray(saved) ? saved.includes(field.value) : field.value === saved;
+      // Clicked rather than set: React hears a tick-box through its click, not a change event,
+      // so a box ticked by assignment looked ticked while the form still thought it empty — Crop
+      // never appeared for a restored service.
+      if (want && !field.checked) field.click();
+      continue;
+    }
+    if (Array.isArray(saved)) continue;
+    // A choice that already has a value — "acres" is the unit before anybody picks one — is put
+    // back while it is still on that starting value. Skipping it for being non-empty is what
+    // turned 2.5 hectares into 2.5 acres after a refresh (Karim, Dec 2026).
+    if (field instanceof HTMLSelectElement) {
+      if (field.value !== saved && field.value === defaultOf(field) && [...field.options].some((o) => o.value === saved)) {
+        setValue(field, saved);
       }
       continue;
     }
@@ -116,6 +149,11 @@ export function restoreDraft(key: string, form: HTMLFormElement): void {
     if (field instanceof HTMLInputElement && field.type === "hidden") field.value = saved;
     else setValue(field, saved);
   }
+}
+
+/** The option a select started on: the one the page marked, or the first. */
+function defaultOf(field: HTMLSelectElement): string {
+  return ([...field.options].find((o) => o.defaultSelected) ?? field.options[0])?.value ?? "";
 }
 
 export function clearDraft(key: string): void {

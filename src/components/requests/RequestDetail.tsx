@@ -169,9 +169,12 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
     request.landClearance && landLabel(LAND_CLEARANCE, request.landClearance),
   ].filter(Boolean) as string[];
   const refunds = (await releasesFor(id)).filter((r) => r.kind === "refund" && r.status !== "void");
-  const due = agreement ? agreement.farmerTotalMinor - received : 0;
+  // QA-01: a cancelled booking owes nothing and holds nothing. SG-1051 went on showing Le220 to
+  // pay, the hold deadline and both pay buttons after it was cancelled.
+  const cancelled = request.status === "cancelled" || job?.status === "cancelled";
+  const due = agreement && !cancelled ? agreement.farmerTotalMinor - received : 0;
   // What is still needed to hold the dates: half the bill, less whatever has already arrived.
-  const partDue = agreement ? depositOutstanding(agreement.amountMinor, agreement.feeMinor, received) : 0;
+  const partDue = agreement && !cancelled ? depositOutstanding(agreement.amountMinor, agreement.feeMinor, received) : 0;
   // Read from the clock rather than from a swept column, so the screen is right the moment it
   // becomes right rather than after the nightly sweep has been round.
   const overdue = agreement ? paymentOverdue(agreement) : false;
@@ -190,6 +193,7 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
   const cancelTerms = bookingCancellable ? await cancellationTerms(id) : null;
 
   // The one thing the farmer should do now, worked out from the records, in the order it matters.
+  const directName = request.directTo ? await businessName(request.directTo) : null;
   const visitAsk = inspections.find((i) => i.status === "required" && i.proposedSide !== "farmer");
   const next: { text: string; href: string; action: string } | null = agreement
     ? null
@@ -214,7 +218,9 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
         </div>
         {booking && request.status === "in_progress"
           ? <span className="pill pill--quotes_sent">Booked</span>
-          : <span className={`pill pill--${request.status}`}>{STATUS_LABEL[request.status]}</span>}
+          : agreement && !booking && request.status === "in_progress"
+            ? <span className="pill pill--awaiting_quotes">Awaiting payment</span>
+            : <span className={`pill pill--${request.status}`}>{STATUS_LABEL[request.status]}</span>}
       </div>
       {/* Counted from the records every time the page is drawn: who answered, who wants a visit,
           who has priced it. */}
@@ -225,8 +231,12 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
           <li><strong>{quoting.length}</strong> {quoting.length === 1 ? "quote received" : "quotes received"}</li>
         </ul>
       ) : open ? (
-        <p className="req-hub__waiting">No provider has responded yet. Providers who do this work in your district can see your request, and we will tell you when one responds.</p>
+        // QA-05: a request sent to one provider goes to that provider alone, so it says who.
+        <p className="req-hub__waiting">{directName
+          ? `${directName} has not responded yet. Only they can see this request, and we will tell you when they respond.`
+          : "No provider has responded yet. Providers who do this work in your district can see your request, and we will tell you when one responds."}</p>
       ) : null}
+      {directName && responders.length > 0 ? <p className="field__helper">Sent only to {directName}.</p> : null}
     </section>
 
     {next ? (
@@ -285,7 +295,9 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
 
             Three states: still running, run out, already let go. Agreements accepted before this
             rule existed carry no deadline and say nothing. */}
-        {!booking && agreement.lapsedAt ? (
+        {cancelled ? (
+          <p className="notice" role="status">This booking was cancelled, so nothing more is due.</p>
+        ) : !booking && agreement.lapsedAt ? (
           <p className="notice notice--error" role="status">
             The equipment was held for you until {payDeadline(agreement.payBy)} and has now been released,
             so these dates are no longer reserved. Your provider can send you a new quote, and anything you
@@ -311,8 +323,8 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
           <span className={`pill pill--${received >= agreement.farmerTotalMinor ? "completed" : received > 0 ? "in_progress" : "awaiting_quotes"}`}>
             {received >= agreement.farmerTotalMinor ? "Payment complete" : received > 0 ? "Part paid" : "Not paid"}
           </span>
-          <span className={`pill pill--${booking ? "completed" : "awaiting_quotes"}`}>
-            {booking ? "Booking confirmed" : "Booking not confirmed"}
+          <span className={`pill pill--${cancelled ? "cancelled" : booking ? "completed" : "awaiting_quotes"}`}>
+            {cancelled ? "Cancelled" : booking ? "Booking confirmed" : "Booking not confirmed"}
           </span>
         </p>
 
@@ -331,13 +343,13 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
           </ul>
         ) : null}
 
-        {!booking && received > 0 && received < agreement.amountMinor ? (
+        {!cancelled && !booking && received > 0 && received < agreement.amountMinor ? (
           <p className="field__helper">
             {formatAmount(agreement.amountMinor - received)} is still to come. Your dates are not held
             until the full amount is in.
           </p>
         ) : null}
-        {!booking && received >= agreement.amountMinor ? (
+        {!cancelled && !booking && received >= agreement.amountMinor ? (
           <p className="notice notice--error" role="status">
             Your payment is in, but the booking is not confirmed — the equipment is no longer free for
             those dates. Sagora is sorting this out with you and your money is safe.

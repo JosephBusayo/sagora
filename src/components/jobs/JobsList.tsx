@@ -12,6 +12,7 @@ import { ScheduleModal } from "./ScheduleModal";
 import { ReportModal } from "./ReportModal";
 import { allocateRevenueAction, mobiliseAction, noReplacementAction, readinessAction, reconfirmCapacityAction, resolveFlagAction, startWorkAction } from "@/app/(platform)/provider/(app)/jobs/actions";
 import { landSize } from "@/lib/land-size";
+import { ModalClose } from "@/components/app/ModalClose";
 
 export type Option = { id: string; label: string };
 export type JobView = {
@@ -183,6 +184,7 @@ function JobModal({ job: j, canEdit, onClose, onSchedule, onReport }: {
   return (
     <div className="modal-backdrop" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }}>
       <div className="modal modal--request" role="dialog" aria-modal="true" aria-label={`Job ${j.reference}`} ref={ref}>
+        <ModalClose onClose={close} />
         <div className="modal__banner" aria-hidden="true">
           <span className="banner__ring banner__outer" />
           <span className="banner__ring banner__mid" />

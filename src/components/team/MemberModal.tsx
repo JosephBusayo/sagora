@@ -10,6 +10,7 @@ import { Field } from "@/components/auth/Field";
 import type { FormState } from "@/app/(platform)/provider/actions";
 import { editMember, inviteMember } from "@/app/(platform)/provider/(app)/team/actions";
 import type { Row } from "./TeamTable";
+import { ModalClose } from "@/components/app/ModalClose";
 
 type Option = { id: string; label: string };
 type Props = {
@@ -70,6 +71,7 @@ export function MemberModal({ mode, member, roles, permissions, onClose }: Props
   return (
     <div className="modal-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) close(); }}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="modal-title" ref={ref}>
+        <ModalClose onClose={close} />
         <div className="modal__head">
           <h2 id="modal-title">{mode === "invite" ? "Invite team member" : "Edit team member"}</h2>
           <p>{mode === "invite" ? "Add someone to your business and set their permissions" : "Update team member details and permissions"}</p>

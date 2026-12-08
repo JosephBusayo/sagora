@@ -15,6 +15,7 @@ import type { AssetView } from "./EquipmentList";
 import { MachinePhotos } from "./MachinePhotos";
 import { clearDraft, restoreDraft, saveDraft } from "@/components/app/draft";
 import { StepBars, useSteps } from "@/components/app/Steps";
+import { ModalClose } from "@/components/app/ModalClose";
 
 type Option = { id: string; label: string };
 
@@ -126,8 +127,16 @@ export function AssetModal({ asset, services, availability, serialStates, submis
     const fd = new FormData(form.current!);
     return step === 0
       ? (!fd.get("kind") ? "Choose the equipment type" : !String(fd.get("brand") ?? "").trim() ? "Enter the brand" : !String(fd.get("model") ?? "").trim() ? "Enter the model" : "")
-      : fd.getAll("services").length === 0 ? "Choose what this equipment is used for" : "";
+      : fd.getAll("services").length === 0 ? "Choose what this equipment is used for"
+      // The server refuses a machine without its critical specifications. Asked here too, so
+      // nobody adds photos on the last step only to be sent back to this one (sign-up sweep,
+      // 8 Dec 2026).
+      : missingSpec(fd);
   });
+  const missingSpec = (fd: FormData) => {
+    const spec = specsFor(kind).find((s) => s.critical && !String(fd.get(`spec_${s.id}`) ?? "").trim());
+    return spec ? `Enter the ${spec.label.toLowerCase()}: without it this machine cannot be put on a job` : "";
+  };
 
   const shown = steps.shown;
   const legacyBrand = asset && !asset.brand && !asset.model ? asset.name : asset?.brand ?? "";
@@ -160,6 +169,7 @@ export function AssetModal({ asset, services, availability, serialStates, submis
   return (
     <div className="modal-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) close(); }}>
       <div className="modal modal--asset" role="dialog" aria-modal="true" aria-labelledby="asset-title" ref={ref}>
+        <ModalClose onClose={onClose} />
         <div className="modal__head modal__head--center">
           <h2 id="asset-title">{editing ? "Edit details" : "Add machine"}</h2>
           <p>{editing ? "Edit details about your machine" : "Tell us about your machine"}</p>
@@ -334,7 +344,7 @@ export function AssetModal({ asset, services, availability, serialStates, submis
                     </label>
                     <div className="field__box">
                       {spec.kind === "choice" ? (
-                        <select id={`a-spec-${spec.id}`} name={`spec_${spec.id}`} className="field__input"
+                        <select key={val(`spec_${spec.id}`, asset?.specs?.[spec.id] ?? "")} id={`a-spec-${spec.id}`} name={`spec_${spec.id}`} className="field__input"
                           defaultValue={val(`spec_${spec.id}`, asset?.specs?.[spec.id] ?? "")}>
                           <option value="">Not known</option>
                           {(spec.options ?? []).map((o) => <option key={o} value={o}>{o}</option>)}

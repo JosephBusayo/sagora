@@ -30,7 +30,7 @@ export default async function Page() {
       </p>
       {agreement ? (
         <p className="field__helper">
-          Agreed {formatAmount(agreement.amountMinor)} · Paid so far {formatAmount(paid)} · Still to pay {formatAmount(Math.max(0, agreement.amountMinor - paid))}
+          Agreed {formatAmount(agreement.farmerTotalMinor)} · Paid so far {formatAmount(paid)} · Still to pay {formatAmount(Math.max(0, agreement.farmerTotalMinor - paid))}
         </p>
       ) : null}
       {rows.length === 0 ? (

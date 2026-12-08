@@ -2,7 +2,7 @@ import { Icon, ServiceIcon } from "@/components/app/Icon";
 import { EmptyState } from "@/components/app/EmptyState";
 import Link from "next/link";
 import { districtLabel } from "@/lib/business";
-import { STATUS_LABEL, serviceLabel, type ServiceRequest } from "@/lib/requests";
+import { farmerStatusLabel, serviceLabel, type ServiceRequest } from "@/lib/requests";
 import { PageHead } from "@/components/app/Shell";
 import { Pager } from "@/components/app/Pager";
 import { landSize } from "@/lib/land-size";
@@ -77,7 +77,7 @@ export function FarmerRequestsList({ rows, page, pages, justCreated, responses =
                     <td>{districtLabel(r.district)}</td>
                     <td className="table__size">{landSize(r.acres)}</td>
                     <td>{fmt(r.preferredDate)}</td>
-                    <td><span className={`pill pill--${r.status}`}>{STATUS_LABEL[r.status]}</span></td>
+                    <td><span className={`pill pill--${r.awaitingPayment ? "awaiting_quotes" : r.status}`}>{farmerStatusLabel(r)}</span></td>
                     <td>{responses[r.id] ? `${responses[r.id]} ${responses[r.id] === 1 ? "provider" : "providers"}` : "None yet"}</td>
                   </tr>
                 ))}

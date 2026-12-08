@@ -114,13 +114,13 @@ export async function earningsFor(businessId: string): Promise<{
   requestId: string; reference: string; service: string; amountMinor: number; receivedMinor: number;
   jobStatus: string; release: Release | null;
 }[]> {
-  const rows = await db.all(`SELECT a.request_id, a.amount_minor, r.reference, r.service, COALESCE(j.status,'unscheduled') AS job_status,
+  const rows = await db.all(`SELECT a.request_id, a.amount_minor, a.fee_minor, r.reference, r.service, COALESCE(j.status,'unscheduled') AS job_status,
               (SELECT COALESCE(SUM(l.amount_minor),0) FROM ledger_entry l WHERE l.account = 'funds:' || a.request_id) AS held,
               (SELECT COALESCE(SUM(p.amount_minor),0) FROM payment p WHERE p.request_id = a.request_id) AS received
        FROM agreement a JOIN service_request r ON r.id = a.request_id
        LEFT JOIN job j ON j.request_id = a.request_id
        WHERE a.business_id = ? ORDER BY a.accepted_at DESC`, businessId) as {
-      request_id: string; amount_minor: number; reference: string; service: string;
+      request_id: string; amount_minor: number; fee_minor: number; reference: string; service: string;
       job_status: string; held: number; received: number;
     }[];
   return Promise.all(
@@ -129,7 +129,9 @@ export async function earningsFor(businessId: string): Promise<{
       reference: r.reference,
       service: r.service,
       amountMinor: Number(r.amount_minor),
-      receivedMinor: Number(r.received),
+      // The provider's share of it, set beside their own price (QA-02): the fee the farmer paid on
+      // top is Sagora's, so a fully paid Le4.00 job reads Le4.00 here, not Le4.40.
+      receivedMinor: splitHeld(Number(r.received), { amountMinor: Number(r.amount_minor), feeMinor: Number(r.fee_minor) }).netMinor,
       jobStatus: r.job_status,
       release: (await releasesFor(r.request_id)).find((x) => x.kind === "payout" && x.status !== "void") ?? null,
     })),
@@ -489,9 +491,12 @@ export async function transactionsFor(farmerId: string, requestId?: string): Pro
       net_minor: number; status: ReleaseStatus; method: string; at: string;
     }[];
 
-  const agreed = new Map((await db.all(`SELECT a.request_id, a.amount_minor FROM agreement a
-       JOIN service_request r ON r.id = a.request_id WHERE ${own}`, key) as { request_id: string; amount_minor: number }[])
-    .map((x) => [x.request_id, Number(x.amount_minor)]));
+  // What the farmer agreed to pay: the provider's price and Sagora's fee on top. QA-05: this was
+  // the provider's price alone, so a farmer who had paid everything was still shown as owing, or
+  // a full payment was labelled a part one.
+  const agreed = new Map((await db.all(`SELECT a.request_id, a.amount_minor, a.fee_minor FROM agreement a
+       JOIN service_request r ON r.id = a.request_id WHERE ${own}`, key) as { request_id: string; amount_minor: number; fee_minor: number }[])
+    .map((x) => [x.request_id, Number(x.amount_minor) + Number(x.fee_minor ?? 0)]));
   const paidTotal = new Map<string, number>();
   for (const p of paid) paidTotal.set(p.request_id, (paidTotal.get(p.request_id) ?? 0) + Number(p.amount_minor));
 
@@ -688,8 +693,8 @@ export async function walletFor(businessId: string): Promise<Wallet> {
 
   // Every job this business has an agreement on, with what is still held against it and where
   // the job has got to. One query: a provider with forty jobs should not make forty.
-  const rows = await db.all<{ request_id: string; status: string; confirmed_at: string | null; held: number }>(
-    `SELECT a.request_id, COALESCE(j.status, 'unscheduled') AS status, j.confirmed_at,
+  const rows = await db.all<{ request_id: string; status: string; confirmed_at: string | null; held: number; amount_minor: number; fee_minor: number }>(
+    `SELECT a.request_id, COALESCE(j.status, 'unscheduled') AS status, j.confirmed_at, a.amount_minor, a.fee_minor,
             (SELECT COALESCE(SUM(l.amount_minor), 0) FROM ledger_entry l WHERE l.account = 'funds:' || a.request_id) AS held
        FROM agreement a LEFT JOIN job j ON j.request_id = a.request_id
       WHERE a.business_id = ?`, businessId);
@@ -697,8 +702,16 @@ export async function walletFor(businessId: string): Promise<Wallet> {
   let heldMinor = 0;
   let maturingMinor = 0;
   let nextReleaseAt: string | null = null;
+  let receivedNet = 0;
   for (const r of rows) {
-    const held = Number(r.held);
+    // QA-02: what the provider is owed is their price, never Sagora's fee on top. SG-1049 showed
+    // Le4.40 pending against a Le4.00 price, because the whole of what the farmer paid was counted.
+    const share = (gross: number) => splitHeld(gross, { amountMinor: Number(r.amount_minor), feeMinor: Number(r.fee_minor) }).netMinor;
+    // A cancelled job's money is the farmer's refund and Sagora's fee; none of it is coming to the provider.
+    if (r.status === "cancelled") continue;
+    const paid = await db.get<{ n: number }>("SELECT COALESCE(SUM(amount_minor), 0) AS n FROM payment WHERE request_id=?", r.request_id);
+    receivedNet += share(Number(paid?.n ?? 0));
+    const held = share(Number(r.held));
     if (held <= 0) continue;
     const confirmed = r.status === "completed" && r.confirmed_at;
     if (!confirmed) {
@@ -717,16 +730,13 @@ export async function walletFor(businessId: string): Promise<Wallet> {
     if (at && (nextReleaseAt === null || at < nextReleaseAt)) nextReleaseAt = at;
   }
 
-  const received = await db.get<{ n: number }>(
-    `SELECT COALESCE(SUM(p.amount_minor), 0) AS n FROM payment p
-       JOIN agreement a ON a.request_id = p.request_id WHERE a.business_id = ?`, businessId);
   const withdrawn = await db.get<{ n: number }>(
     "SELECT COALESCE(SUM(net_minor), 0) AS n FROM release WHERE kind='payout' AND status='paid' AND beneficiary=?",
     businessId);
 
   return {
     withdrawableMinor, heldMinor, maturingMinor, nextReleaseAt,
-    receivedMinor: Number(received?.n ?? 0),
+    receivedMinor: receivedNet,
     withdrawnMinor: Number(withdrawn?.n ?? 0),
   };
 }
@@ -820,6 +830,8 @@ export async function resolveDispute(staffId: string, requestId: string, outcome
     }
     await db.run("UPDATE job SET status='cancelled', updated_at=? WHERE id=?", now, job.id);
     await db.run("UPDATE service_request SET status='cancelled', updated_at=? WHERE id=?", now, requestId);
+    await db.run(`UPDATE resource_hold SET status='released', released_at=?, release_reason='Dispute resolved with a refund'
+         WHERE request_id=? AND status IN ('held','converted')`, now, requestId);
   } else {
     await db.run("UPDATE job SET status='completed', confirmed_at=?, updated_at=? WHERE id=?", now, now, job.id);
     await db.run("UPDATE service_request SET status='completed', updated_at=? WHERE id=?", now, requestId);
@@ -873,6 +885,10 @@ export async function cancelBooking(actor: string, requestId: string): Promise<O
       const res = await t.run("UPDATE service_request SET status='cancelled', updated_at=? WHERE id=? AND status='in_progress'", now, requestId);
       if (res.changes === 0) throw new Error("request changed under us");
       if (job) await t.run("UPDATE job SET status='cancelled', updated_at=? WHERE id=?", now, job.id);
+      // QA-01 (01-03): the machines go back on the market. A hold left 'converted' kept SG-1051 on
+      // the machine's Schedule and in the "Free on" check after the booking was cancelled.
+      await t.run(`UPDATE resource_hold SET status='released', released_at=?, release_reason='Booking cancelled'
+           WHERE request_id=? AND status IN ('held','converted')`, now, requestId);
       if (terms.heldMinor > 0) {
         await t.run(`INSERT INTO release (id, kind, request_id, beneficiary, beneficiary_label, gross_minor, fee_minor, net_minor, reason, prepared_by, prepared_at)
            VALUES (?,'refund',?,?,?,?,?,?,?,?,?)`, randomUUID(), requestId, farmer?.email ?? "", farmer?.name ?? "Farmer",

@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { db, type Queries } from "./db";
+import { db, lockCapacity, type Queries } from "./db";
 import { blockWindow, clashesFor as holdClashes, moveConverted, travelDays, type Requested } from "./holds";
 import { audit } from "./business";
 import { getAsset, unavailableReason } from "./equipment";
@@ -228,6 +228,7 @@ export async function scheduleJob(businessId: string, actorId: string, jobId: st
   ];
 
   const result = await db.tx<ScheduleResult>(async (t) => {
+    await lockCapacity(t);
     // One check for everything, rather than the two this used to do. The old pair only knew about
     // other *jobs*, so a reschedule onto dates another provider's sent quote was holding went
     // through — the kind of overbooking the quote-time holds exist to prevent.
@@ -457,7 +458,7 @@ export async function atRiskAssets(businessId: string, job: Job): Promise<{ name
 
 export type FarmerBooking = Job & {
   reference: string; service: string; district: string; village: string; acres: number;
-  businessName: string; amountMinor: number; assetNames: string[];
+  businessName: string; amountMinor: number; totalMinor: number; assetNames: string[];
 };
 
 /**
@@ -466,7 +467,7 @@ export type FarmerBooking = Job & {
  */
 export async function bookingsForFarmer(farmerId: string): Promise<FarmerBooking[]> {
   const rows = await db.all(`SELECT j.*, r.reference, r.service, r.district, r.village, r.acres,
-              b.name AS business_name, a.amount_minor
+              b.name AS business_name, a.amount_minor, a.fee_minor
        FROM job j
        JOIN service_request r ON r.id = j.request_id
        JOIN provider_business b ON b.id = j.business_id
@@ -474,7 +475,7 @@ export async function bookingsForFarmer(farmerId: string): Promise<FarmerBooking
        WHERE r.farmer_id = ?
        ORDER BY COALESCE(j.start_date, '9999') ASC, j.created_at DESC`, farmerId) as (Row & {
       reference: string; service: string; district: string; village: string; acres: number;
-      business_name: string; amount_minor: number | null;
+      business_name: string; amount_minor: number | null; fee_minor: number | null;
     })[];
 
   return Promise.all(
@@ -491,6 +492,9 @@ export async function bookingsForFarmer(farmerId: string): Promise<FarmerBooking
         reference: r.reference, service: r.service, district: r.district, village: r.village, acres: r.acres,
         businessName: r.business_name,
         amountMinor: Number(r.amount_minor ?? 0), assetNames: names,
+        // What the farmer pays: the provider's price and Sagora's fee. The figure every farmer
+        // screen says is "to pay".
+        totalMinor: Number(r.amount_minor ?? 0) + Number(r.fee_minor ?? 0),
       };
     }),
   );

@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { db, type Queries } from "./db";
+import { db, lockCapacity, type Queries } from "./db";
 import { formatAmount } from "./money";
 import { audit } from "./business";
 import { account, balance, post } from "./ledger";
@@ -154,6 +154,8 @@ export async function recordPayment(staffId: string, input: RecordInput): Promis
   // Recording the money and deciding the booking are one transaction. Anything else allows a
   // payment to land while the machines are being taken by somebody else.
   const outcome = await db.tx<RecordResult>(async (t) => {
+    // Booking on payment checks the machines are still free, so it waits its turn like a quote.
+    await lockCapacity(t);
     // The receipt reference is unique, so recording the same payment twice is refused here
     // rather than quietly doubling the money.
     try {
@@ -180,6 +182,19 @@ export async function recordPayment(staffId: string, input: RecordInput): Promis
     if (await t.get("SELECT 1 AS x FROM booking WHERE request_id=?", input.requestId)) {
       await openCase(t, input.requestId, "payment_after_booking", `${formatAmount(input.amountMinor)} arrived after the job was already paid and booked.`);
       return { ok: true, outcome: "case_opened", message: "This job was already paid. The extra money is held and a case has been opened." };
+    }
+    // QA-01 (01-05): money that lands after the farmer cancelled — a Monime callback arriving late,
+    // say — is kept and held, and never brings the booking back. Ops get one case to refund it.
+    const cancelled = await t.get(`SELECT 1 AS x FROM service_request r LEFT JOIN job j ON j.request_id = r.id
+         WHERE r.id=? AND (r.status='cancelled' OR j.status='cancelled')`, input.requestId);
+    if (cancelled) {
+      await openCase(t, input.requestId, "payment_after_cancellation",
+        `${formatAmount(input.amountMinor)} arrived after the booking was cancelled.`);
+      return {
+        ok: true,
+        outcome: "case_opened",
+        message: "The money is recorded and held, but this booking was cancelled, so it is not booked again. A case has been opened to refund it.",
+      };
     }
     if (held > agreement.farmerTotalMinor) {
       await openCase(t, input.requestId, "overpaid", `${formatAmount(held)} received against ${formatAmount(agreement.farmerTotalMinor)} agreed.`);

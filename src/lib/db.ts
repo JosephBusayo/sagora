@@ -1,6 +1,7 @@
 import "server-only";
 import fs from "node:fs";
 import path from "node:path";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { DatabaseSync } from "node:sqlite";
 import { Pool, types as pgTypes, type PoolClient } from "pg";
 import { toPgPlaceholders } from "./sql";
@@ -195,7 +196,11 @@ function sqliteDriver(file: string): { db: Database; auth: DatabaseSync } {
    * the request simply never answers. So it throws instead, naming the fix. Postgres has no
    * equivalent problem, because there the pool simply hands out another connection.
    */
-  let inTransaction = false;
+  // Per request, not per process: a flag shared by everything running made a second, unrelated
+  // request fail while the first held a transaction — two quotes sent at the same moment did it.
+  // Only code running inside the transaction body carries the mark.
+  const txContext = new AsyncLocalStorage<boolean>();
+  const inTx = () => txContext.getStore() === true;
   function refuseInsideTransaction(sql: string): never {
     throw new Error(
       "A query used the shared `db` from inside db.tx(...), which would deadlock.\n" +
@@ -222,33 +227,32 @@ function sqliteDriver(file: string): { db: Database; auth: DatabaseSync } {
 
   const db: Database = {
     get<T>(sql: string, ...params: unknown[]) {
-      if (inTransaction) refuseInsideTransaction(sql);
+      if (inTx()) refuseInsideTransaction(sql);
       return serial(() => connection.prepare(sql).get(...(bindSqlite(params) as never[])) as T | undefined);
     },
     all<T>(sql: string, ...params: unknown[]) {
-      if (inTransaction) refuseInsideTransaction(sql);
+      if (inTx()) refuseInsideTransaction(sql);
       return serial(() => connection.prepare(sql).all(...(bindSqlite(params) as never[])) as T[]);
     },
     run(sql: string, ...params: unknown[]) {
-      if (inTransaction) refuseInsideTransaction(sql);
+      if (inTx()) refuseInsideTransaction(sql);
       return serial(() => {
         const r = connection.prepare(sql).run(...(bindSqlite(params) as never[]));
         return { changes: Number(r.changes) };
       });
     },
     async exec(sql: string) {
-      if (inTransaction) refuseInsideTransaction(sql);
+      if (inTx()) refuseInsideTransaction(sql);
       await serial(() => connection.exec(sql));
     },
     async tx<T>(fn: (t: Queries) => Promise<T>): Promise<T> {
       const release = await take();
-      inTransaction = true;
       try {
         // IMMEDIATE takes the write lock up front: a check followed by a write — "is this machine
         // free, then commit it" — must not let another writer in between.
         connection.exec("BEGIN IMMEDIATE");
         try {
-          const result = await fn(direct);
+          const result = await txContext.run(true, () => fn(direct));
           connection.exec("COMMIT");
           return result;
         } catch (err) {
@@ -256,7 +260,6 @@ function sqliteDriver(file: string): { db: Database; auth: DatabaseSync } {
           throw err;
         }
       } finally {
-        inTransaction = false;
         release();
       }
     },
@@ -297,6 +300,20 @@ const driver = url
 
 /** Which engine is in use. Shown by the migration script so nobody migrates the wrong database. */
 export const engine: "postgres" | "sqlite" = url ? "postgres" : "sqlite";
+
+/**
+ * Makes "is this machine free? then commit it" one step for everyone, not just for this request.
+ *
+ * Called first thing inside a transaction that checks capacity and then writes it. On Postgres two
+ * such transactions really do run side by side, and under its default isolation both can read
+ * "free" before either writes, so two quotes sent at the same moment could both hold the same
+ * tractor. A transaction-scoped advisory lock makes the second wait for the first to commit, then
+ * read what it wrote. Released by COMMIT or ROLLBACK, never by hand. SQLite needs nothing: its
+ * BEGIN IMMEDIATE already lets one writer in at a time. (Release gate, 8 Dec 2026.)
+ */
+export async function lockCapacity(t: Queries): Promise<void> {
+  if (engine === "postgres") await t.get("SELECT pg_advisory_xact_lock(7316001) AS locked");
+}
 
 /** Where it is, with any password removed — safe to print. */
 export const describe = (): string =>

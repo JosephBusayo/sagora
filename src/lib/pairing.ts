@@ -188,6 +188,16 @@ function readinessOf(service: string, assets: readonly Asset[], pairings: readon
   }
 
   if (usable.length > 0) return { service, serviceLabel: label, ready: true, summary: `${label} ready`, usableWith: usable };
+  // QA-05: a complete combine needs no pairing. When the provider has one but it cannot be used
+  // yet — waiting for approval, say — the honest answer is about the combine, not a "missing
+  // reaper" or "compatibility needs checking" worked out from the tractor beside it.
+  const blockedSolo = assets.find((a) => isSelfContainedFor(service, a.kind) && unavailableReason(a) !== null);
+  if (blockedSolo) {
+    return {
+      service, serviceLabel: label, ready: false, usableWith: [],
+      summary: `${label} — ${blockedSolo.name} needs no pairing, but cannot be used yet: ${unavailableReason(blockedSolo)!.toLowerCase()}`,
+    };
+  }
   if (missingKind) {
     return {
       service, serviceLabel: label, ready: false, usableWith: [],

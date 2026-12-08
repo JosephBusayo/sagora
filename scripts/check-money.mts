@@ -957,6 +957,86 @@ console.log("\nA farmer who cancels before work starts gets their money back, le
   await ok("and no refund is prepared", (await settlement.releasesFor(u.req.id)).length === 0);
 }
 
+console.log("\nQA-02: a provider's balance is their price, never Sagora's fee on top");
+{
+  const w = await fullyPaid("qa02", "MM-QA02-1");
+  const a = (await quotes.agreementFor(w.req.id))!;
+  const purse = await settlement.walletFor(w.biz);
+  await ok("pending is the provider's price, not what the farmer paid", purse.heldMinor === a.amountMinor);
+  await ok("received is the provider's share too", purse.receivedMinor === a.amountMinor);
+  const row = (await settlement.earningsFor(w.biz)).find((r) => r.requestId === w.req.id)!;
+  await ok("the job's row says paid in full against the agreed price", row.receivedMinor === row.amountMinor);
+}
+
+console.log("\nQA-01: a cancelled booking cannot be paid, holds nothing, and a late payment does not revive it");
+{
+  const u = await paidJobFixture("qa01");
+  const job = (await jobs.jobForRequest(u.req.id))!;
+  await db.run(`INSERT INTO resource_hold (id, quote_id, request_id, business_id, kind, resource_id, start_date, end_date, status, expires_at, created_at)
+       VALUES (?, 'q-qa01', ?, ?, 'equipment', ?, ?, ?, 'converted', '2099-01-01', ?)`,
+    randomUUID(), u.req.id, u.biz, job.assetIds[0] ?? "none", job.startDate ?? "2026-12-20", job.endDate ?? "2026-12-21", new Date().toISOString());
+  await ok("the farmer cancels", (await settlement.cancelBooking(u.farmer, u.req.id)).ok);
+  const live = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM resource_hold WHERE request_id=? AND status IN ('held','converted')", u.req.id);
+  await ok("nothing is held for it any more", Number(live?.n ?? 0) === 0);
+  const online = await import("../src/lib/online-payments");
+  await ok("checkout is refused for a cancelled booking", !(await online.startCheckout(u.farmer, u.req.id)).ok);
+  const owed = (await quotes.agreementFor(u.req.id))!.farmerTotalMinor;
+  const late = await payments.recordPayment(staffA, {
+    requestId: u.req.id, amountMinor: owed, method: "monime", externalRef: "LATE-QA01", note: "", source: "monime",
+  });
+  await ok("a late payment is recorded and held", late.ok);
+  await ok("and opens a case rather than a booking", late.ok && late.outcome === "case_opened" && !(await payments.bookingFor(u.req.id)));
+  await ok("the request stays cancelled", (await requests.getById(u.req.id))?.status === "cancelled");
+  const cases = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM exception_case WHERE request_id=? AND kind='payment_after_cancellation'", u.req.id);
+  await ok("exactly one case for Ops", Number(cases?.n ?? 0) === 1);
+}
+
+console.log("\nRelease gate: one machine, the same dates, two quotes sent at the same moment");
+{
+  const p = await providerFixture("race");
+  const ask = async (label: string) => {
+    const farmer = await user(`Farmer ${label}`);
+    const req = await requests.createRequest(farmer, {
+      service: "ploughing", acres: 4, landAccess: "easy", landCondition: "", landClearance: "cleared", district: "Bo", village: "Testville",
+      preferredDate: inDays(30), alternateDate: null, notes: "",
+      contactName: `Farmer ${label}`, contactPhone: "76000001", contactEmail: `${farmer}@example.test`,
+    });
+    return { farmer, req };
+  };
+  const a = await ask("race-a");
+  const b = await ask("race-b");
+  const both = await Promise.all([
+    quotes.sendQuote(a.req.id, p.biz, p.owner, quoteInput(p, inDays(30))),
+    quotes.sendQuote(b.req.id, p.biz, p.owner, quoteInput(p, inDays(30))),
+  ]);
+  await ok("exactly one of the two quotes holds the machine", both.filter((q) => q.ok).length === 1);
+  const live = await db.get<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM resource_hold WHERE resource_id=? AND status IN ('held','converted')", p.machine);
+  await ok("and there is one hold on it, not two", Number(live?.n ?? 0) === 1);
+
+  // The same farmer pressing Accept twice at once makes one agreement, one job.
+  const won = both.find((q) => q.ok)!;
+  const who = won === both[0] ? a : b;
+  if (won.ok) {
+    const twice = await Promise.all([
+      quotes.acceptQuote(won.quote.id, who.farmer),
+      quotes.acceptQuote(won.quote.id, who.farmer),
+    ]);
+    await ok("accepting twice at once succeeds no more than once", twice.filter((x) => x.ok).length <= 1);
+    const agreements = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM agreement WHERE request_id=?", who.req.id);
+    const jobsFor = await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM job WHERE request_id=?", who.req.id);
+    await ok("one agreement", Number(agreements?.n ?? 0) === 1);
+    await ok("one job", Number(jobsFor?.n ?? 0) === 1);
+
+    // Two payments for the same receipt at once: one is recorded, one refused.
+    const owed = (await quotes.agreementFor(who.req.id))!.farmerTotalMinor;
+    const pay = () => payments.recordPayment(staffA, { requestId: who.req.id, amountMinor: owed, method: "mobile_money", externalRef: "MM-RACE-1", note: "" });
+    const paid = await Promise.all([pay(), pay()]);
+    await ok("the same receipt sent twice at once is recorded once", paid.filter((x) => x.ok).length === 1);
+    await ok("so the farmer is charged once", await ledger.balance(`funds:${who.req.id}`) === owed);
+  }
+}
+
 console.log(`\n${checks - fail.length}/${checks} checks passed.`);
 if (fail.length) {
   console.log(`\nFailures:\n${fail.map((f) => `  - ${f}`).join("\n")}`);

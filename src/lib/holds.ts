@@ -1,6 +1,6 @@
 import "server-only";
 import { randomUUID } from "node:crypto";
-import { db, type Queries } from "./db";
+import { db, lockCapacity, type Queries } from "./db";
 import { audit } from "./business";
 import { getSetting } from "./follow-ups";
 import { downtimeClash, downtimeLabel } from "./downtime";
@@ -322,6 +322,7 @@ export async function place(
   quoteId: string, requestId: string, businessId: string,
   placements: readonly Placement[], expiresAt: string, travel: number, t: Queries,
 ): Promise<PlaceResult> {
+  await lockCapacity(t);
   await t.run(`UPDATE resource_hold SET status='released', released_at=?, release_reason='Quote replaced'
        WHERE quote_id=? AND status='held'`, new Date().toISOString(), quoteId);
 

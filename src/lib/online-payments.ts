@@ -46,9 +46,12 @@ export async function startCheckout(
   if (!request || !ownedBy(request, farmerId)) return { ok: false, reason: "That request was not found." };
   const agreement = await agreementFor(requestId);
   if (!agreement) return { ok: false, reason: "Accept a quote before paying." };
+  // QA-01 (01-02): the endpoint refuses a cancelled booking, whatever the page still showed.
+  if (request.status === "cancelled") return { ok: false, reason: "This booking was cancelled, so nothing is due." };
   if (await bookingFor(requestId)) return { ok: false, reason: "This job is already paid and booked." };
   // Paying books the work, which needs dates and equipment: before then there is nothing to book.
   const job = await jobForRequest(requestId);
+  if (job?.status === "cancelled") return { ok: false, reason: "This booking was cancelled, so nothing is due." };
   if (!job?.startDate || !job.assetIds.length) return { ok: false, reason: "You can pay once the provider has scheduled the work." };
   // The farmer pays the provider's price plus Sagora's fee, so that is what Monime collects.
   const received = await fundsFor(requestId);

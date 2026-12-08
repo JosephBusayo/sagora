@@ -2,7 +2,7 @@ import { EmptyState } from "@/components/app/EmptyState";
 import Link from "next/link";
 import { Icon, ServiceIcon, type IconName } from "@/components/app/Icon";
 import { districtLabel } from "@/lib/business";
-import { STATUS_LABEL, serviceLabel, type ServiceRequest } from "@/lib/requests";
+import { farmerStatusLabel, serviceLabel, type ServiceRequest } from "@/lib/requests";
 import { greeting, todayLong } from "@/lib/greeting";
 import { landSize } from "@/lib/land-size";
 import { ZONE } from "@/lib/zone";
@@ -128,7 +128,7 @@ export function FarmerHome({ name, requests }: { name: string; requests: Service
                     <td>{districtLabel(r.district)}</td>
                     <td className="table__size">{landSize(r.acres)}</td>
                     <td>{fmt(r.preferredDate)}</td>
-                    <td><span className={`pill pill--${r.status}`}>{STATUS_LABEL[r.status]}</span></td>
+                    <td><span className={`pill pill--${r.awaitingPayment ? "awaiting_quotes" : r.status}`}>{farmerStatusLabel(r)}</span></td>
                   </tr>
                 ))}
               </tbody>

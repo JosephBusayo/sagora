@@ -1316,6 +1316,10 @@ form.resend { margin: 0; }
   opacity: 0; visibility: hidden; transition: opacity .12s ease;
 }
 .hint__bubble--open { opacity: 1; visibility: visible; }
+/* Closed, it is folded to nothing at the icon. Invisible is not the same as taking no room: a
+   closed bubble centred on an icon near the right edge still widened the page, so the whole setup
+   screen scrolled sideways on a 390px phone (sign-up sweep, 8 Dec 2026). */
+.hint__bubble:not(.hint__bubble--open) { left: 0; width: 1px; height: 1px; padding: 0; overflow: hidden; transform: none; }
 .hint__bubble::after {
   content: ""; position: absolute; top: 100%; left: var(--hint-arrow, 50%); margin-left: -5px;
   border: 5px solid transparent; border-top-color: var(--color-text);
@@ -2131,3 +2135,15 @@ button.chip:hover:not(:disabled) { background: #ececec; }
 .setup__payout { margin: 24px 0 0; padding-top: 20px; border-top: 1px solid var(--color-border); }
 .setup__payout .field__helper { margin: 4px 0 12px; }
 @media (max-width: 600px) { .balance-card { width: 100%; } }
+
+/* QA-06: every window's close button, pinned to the top corner as the window scrolls. Sticky
+   inside the scrolling .modal, and floated so it takes no line of its own above the header. */
+.modal__close {
+  position: sticky; top: 0; z-index: 2; float: right;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 44px; height: 44px; margin: -30px -30px 0 0; padding: 0;
+  border: 0; border-radius: var(--radius-pill); background: var(--color-surface);
+  color: var(--color-text-muted); cursor: pointer;
+}
+.modal__close:hover, .modal__close:focus-visible { color: var(--color-heading); }
+@media (max-width: 600px) { .modal__close { margin: -18px -14px 0 0; } }

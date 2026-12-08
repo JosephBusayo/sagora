@@ -11,6 +11,7 @@ import { reportWorkAction } from "@/app/(platform)/provider/(app)/jobs/actions";
 import type { FormState } from "@/lib/auth-flows";
 import type { JobView } from "./JobsList";
 import { landSize } from "@/lib/land-size";
+import { ModalClose } from "@/components/app/ModalClose";
 
 function Buttons({ onClose }: { onClose: () => void }) {
   const { pending } = useFormStatus();
@@ -43,6 +44,7 @@ export function ReportModal({ job, onClose }: { job: JobView; onClose: () => voi
   return (
     <div className="modal-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) close(); }}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="rep-title" ref={ref}>
+        <ModalClose onClose={close} />
         <div className="modal__head">
           <h2 id="rep-title">Report the work</h2>
           <p>{job.reference} · agreed {landSize(job.acres)}</p>

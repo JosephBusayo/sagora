@@ -25,6 +25,8 @@ export const STATUS_LABEL: Record<RequestStatus, string> = {
 };
 
 export type ServiceRequest = {
+  /** Accepted, not paid. Only set where it was asked for (the farmer's own lists). */
+  awaitingPayment?: boolean;
   id: string;
   reference: string;
   farmerId: string | null;
@@ -236,8 +238,21 @@ export async function getByReference(reference: string): Promise<ServiceRequest 
 }
 
 export async function listForFarmer(farmerId: string): Promise<ServiceRequest[]> {
-  const rows = await db.all("SELECT * FROM service_request WHERE farmer_id = ? ORDER BY created_at DESC, id DESC", farmerId) as Row[];
-  return rows.map(fromRow);
+  const rows = await db.all(`SELECT r.*,
+         CASE WHEN r.status = 'in_progress'
+               AND EXISTS (SELECT 1 FROM agreement a WHERE a.request_id = r.id)
+               AND NOT EXISTS (SELECT 1 FROM booking b WHERE b.request_id = r.id)
+              THEN 1 ELSE 0 END AS awaiting_payment
+       FROM service_request r WHERE r.farmer_id = ? ORDER BY r.created_at DESC, r.id DESC`, farmerId) as (Row & { awaiting_payment: number })[];
+  return rows.map((r) => ({ ...fromRow(r), awaitingPayment: Number(r.awaiting_payment) === 1 }));
+}
+
+/**
+ * The status a farmer reads. QA-05: a quote accepted but not yet paid read "In progress", which
+ * told the farmer the work was under way when what it was waiting for was them.
+ */
+export function farmerStatusLabel(r: Pick<ServiceRequest, "status" | "awaitingPayment">): string {
+  return r.awaitingPayment ? "Awaiting payment" : STATUS_LABEL[r.status];
 }
 
 /* --------------------------------------------------------- provider browse */

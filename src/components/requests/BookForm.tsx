@@ -144,10 +144,13 @@ function Chips({ name, label, options, initial, error }: {
  * second is what lets every existing screen, filter and email stay correct without being touched.
  */
 function ServicePicker({ options, value, onChange, error }: {
-  options: readonly Option[]; value: readonly string[]; onChange: (ids: string[]) => void; error?: string;
+  options: readonly Option[]; value: readonly string[]; onChange: (update: (ids: string[]) => string[]) => void; error?: string;
 }) {
+  // From the list as it is now, not as it was when this was drawn. Restoring a draft ticks the
+  // boxes one after another before React draws again, and building on the drawn list kept only the
+  // last one: ploughing vanished when ploughing and planting came back (Karim, Dec 2026).
   const toggle = (id: string) =>
-    onChange(inFieldOrder(value.includes(id) ? value.filter((x) => x !== id) : [...value, id]));
+    onChange((cur) => inFieldOrder(cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
 
   return (
     <fieldset className={`chips${error ? " field--invalid" : ""}`}>
@@ -224,7 +227,8 @@ export function BookForm({ services, districts, service = "", requestId, initial
   // request being edited brings its own list back. Held as state so Crop and the harvest questions
   // appear the moment a box is ticked rather than after a round trip.
   const [picked, setPicked] = useState<string[]>(() =>
-    inFieldOrder(((v.services ?? service ?? "") as string).split(",").map((x) => x.trim()).filter(Boolean)));
+    // A voice note fills `service`, the single field it has always filled, so that counts too.
+    inFieldOrder(((v.services || v.service || service || "") as string).split(",").map((x) => x.trim()).filter(Boolean)));
   const work = picked;
   const leadWork = picked[0] ?? "";
   const label = picked.length > 1

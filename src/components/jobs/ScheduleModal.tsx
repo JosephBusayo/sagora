@@ -11,6 +11,7 @@ import { scheduleJobAction } from "@/app/(platform)/provider/(app)/jobs/actions"
 import type { FormState } from "@/lib/auth-flows";
 import type { JobView, Option } from "./JobsList";
 import { landSize } from "@/lib/land-size";
+import { ModalClose } from "@/components/app/ModalClose";
 
 function Buttons({ onClose }: { onClose: () => void }) {
   const { pending } = useFormStatus();
@@ -46,6 +47,7 @@ export function ScheduleModal({ job, assets, operators, onClose }: {
   return (
     <div className="modal-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) close(); }}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="sched-title" ref={ref}>
+        <ModalClose onClose={close} />
         <div className="modal__head">
           <h2 id="sched-title">Schedule {job.reference}</h2>
           <p>{job.serviceLabel} · {landSize(job.acres)} · {job.village}, {job.district}</p>
@@ -90,7 +92,7 @@ export function ScheduleModal({ job, assets, operators, onClose }: {
           <div className="field">
             <label className="field__label" htmlFor="j-op">Operator</label>
             <div className="field__box">
-              <select id="j-op" name="operatorId" className="field__input" defaultValue={v.operatorId ?? job.schedule.operatorId}>
+              <select key={v.operatorId ?? job.schedule.operatorId} id="j-op" name="operatorId" className="field__input" defaultValue={v.operatorId ?? job.schedule.operatorId}>
                 <option value="">Not decided yet</option>
                 {operators.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
               </select>

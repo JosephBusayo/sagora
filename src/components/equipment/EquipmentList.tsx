@@ -20,6 +20,7 @@ import { FormNotice } from "@/components/app/FormNotice";
 import { useSafely } from "@/components/app/safely";
 import type { FormState } from "@/lib/auth-flows";
 import { ZONE } from "@/lib/zone";
+import { ModalClose } from "@/components/app/ModalClose";
 
 /**
  * One fault. `resolvedAt` is null while it is open.
@@ -545,6 +546,7 @@ function DetailsModal({ a, canEdit, availability, assets, verdicts, pairableServ
   return (
     <div className="modal-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) close(); }}>
       <div className="modal modal--asset" role="dialog" aria-modal="true" aria-label={a.name} ref={ref}>
+        <ModalClose onClose={close} />
         {/* The title and the photo stay above the tabs: they say which machine this is, which is
             true on every tab. */}
         {canEdit && a.status === "active" && tab === "overview" ? (
@@ -828,6 +830,7 @@ function DeleteModal({ a, onClose }: { a: AssetView; onClose: () => void }) {
   return (
     <div className="modal-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) close(); }}>
       <div className="modal modal--request modal--danger" role="dialog" aria-modal="true" aria-label="Delete equipment" ref={ref}>
+        <ModalClose onClose={close} />
         <div className="modal__banner" aria-hidden="true">
           <span className="banner__ring banner__outer" />
           <span className="banner__ring banner__mid" />
@@ -896,7 +899,9 @@ export function EquipmentList({
     if (condition && a.condition !== condition) return false;
     if (ownership && a.ownership !== ownership) return false;
     // Busy on the chosen day, by anything: a hold, a booking or downtime.
-    if (onDate && a.schedule.some((c) => c.from <= onDate && c.to >= onDate)) return false;
+    // Compared as calendar days (QA-03): a span stored with a time, "2026-12-14T06:00", must still
+    // count as busy on the 14th, which a plain string comparison against "2026-12-14" missed.
+    if (onDate && a.schedule.some((c) => c.from.slice(0, 10) <= onDate && c.to.slice(0, 10) >= onDate)) return false;
     if (needle) {
       // Serial first, because that is what the handover asks to search by and what is stamped on
       // the machine — but a provider who types a name should not be told there is no such tractor.

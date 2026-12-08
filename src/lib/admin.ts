@@ -170,9 +170,19 @@ export async function deleteRequest(adminId: string, id: string): Promise<Action
 
 /** The reversible alternative a refusal points at. */
 export async function cancelRequestAsAdmin(adminId: string, id: string): Promise<ActionResult> {
-  const res = await db.run("UPDATE service_request SET status='cancelled', updated_at=? WHERE id=? AND status <> 'cancelled'",
-    new Date().toISOString(), id);
-  if (!res.changes) return { ok: false, reason: "That request is already cancelled, or no longer exists." };
+  const now = new Date().toISOString();
+  // The request, its job and whatever its machines were holding, together. Cancelling only the
+  // request left SG-1051's job live and its machine reserved, so the farmer was still asked to
+  // pay and the machine's Schedule still showed the work (QA-01, 8 Dec 2026).
+  const changed = await db.tx(async (t) => {
+    const res = await t.run("UPDATE service_request SET status='cancelled', updated_at=? WHERE id=? AND status <> 'cancelled'", now, id);
+    if (!res.changes) return 0;
+    await t.run(`UPDATE job SET status='cancelled', updated_at=? WHERE request_id=? AND status IN ('unscheduled','scheduled')`, now, id);
+    await t.run(`UPDATE resource_hold SET status='released', released_at=?, release_reason='Request cancelled by Sagora'
+         WHERE request_id=? AND status IN ('held','converted')`, now, id);
+    return res.changes;
+  });
+  if (!changed) return { ok: false, reason: "That request is already cancelled, or no longer exists." };
   await audit(adminId, "admin.request.cancelled", id);
   return { ok: true, message: "Request cancelled. Providers no longer see it." };
 }

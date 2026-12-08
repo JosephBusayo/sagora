@@ -9,6 +9,7 @@ import { useFormStatus } from "react-dom";
 import { reportFaultAction } from "@/app/(platform)/provider/(app)/equipment/actions";
 import type { FormState } from "@/lib/auth-flows";
 import type { AssetView } from "./EquipmentList";
+import { ModalClose } from "@/components/app/ModalClose";
 
 function Buttons({ onClose }: { onClose: () => void }) {
   const { pending } = useFormStatus();
@@ -41,6 +42,7 @@ export function FaultModal({ asset, onClose }: { asset: AssetView; onClose: () =
   return (
     <div className="modal-backdrop" onMouseDown={(ev) => { if (ev.target === ev.currentTarget) close(); }}>
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby="fault-title" ref={ref}>
+        <ModalClose onClose={close} />
         <div className="modal__head">
           <h2 id="fault-title">Report a fault</h2>
           <p>{asset.name} · {asset.kindLabel}</p>

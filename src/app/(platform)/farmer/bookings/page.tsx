@@ -50,6 +50,12 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
   const rows = tab ? all.filter((b) => (tab.statuses as readonly string[]).includes(b.status)) : all;
   const open = all.find((b) => b.id === sp.open);
   const paid = open ? Boolean(await bookingFor(open.requestId)) : false;
+  // QA-05: before the money is in, the farmer's next step is to pay, so that is what the status
+  // says — not "Scheduled", which read as if nothing more was needed from them.
+  const unpaid = new Set((await Promise.all(all.map(async (b) =>
+    ["unscheduled", "scheduled"].includes(b.status) && b.amountMinor > 0 && !(await bookingFor(b.requestId)) ? b.id : null))).filter(Boolean));
+  const label = (b: { id: string; status: string }) => unpaid.has(b.id) ? "Awaiting payment" : JOB_STATUS_LABEL[b.status as JobStatus];
+  const pill = (b: { id: string; status: string }) => unpaid.has(b.id) ? "awaiting_quotes" : PILL_FARMER[b.status];
 
   return (
     <Shell
@@ -95,7 +101,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
                   <td>{districtLabel(b.district)}</td>
                   <td className="table__size">{landSize(b.acres)}</td>
                   <td>{fmt(b.startDate) ?? "Not yet"}</td>
-                  <td><span className={`pill pill--${PILL_FARMER[b.status]}`}>{JOB_STATUS_LABEL[b.status as JobStatus]}</span></td>
+                  <td><span className={`pill pill--${pill(b)}`}>{label(b)}</span></td>
                   <td className="table__go">
                     <Link href={`/farmer/bookings?${tab ? `tab=${tab.id}&` : ""}open=${b.id}`} aria-label={`Open booking ${b.reference}`}><Icon name="chevron" size={24} /></Link>
                   </td>
@@ -128,7 +134,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ t
                 <Row label="Progress">{open.mobilisedAt ? `The equipment is on the way (since ${new Date(open.mobilisedAt).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: ZONE })}).` : open.readyAt ? "Ready. The equipment has not left yet." : "The provider is getting ready. Work has not started."}</Row>
               ) : null}
               {open.startedAt ? <Row label="Work started">{new Date(open.startedAt).toLocaleString("en-GB", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit", timeZone: ZONE })}</Row> : null}
-              <Row label="Status"><span className={`pill pill--${PILL_FARMER[open.status]}`}>{JOB_STATUS_LABEL[open.status as JobStatus]}</span></Row>
+              <Row label="Status"><span className={`pill pill--${pill(open)}`}>{label(open)}</span></Row>
             </div>
             {open.status === "work_reported" ? (
               <p className="notice notice--success" role="status">
