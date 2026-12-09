@@ -928,20 +928,6 @@ export function EquipmentList({
 
   return (
     <>
-      {/* "Show readiness per service: Ploughing ready, Harrowing missing a harrow, or
-          Compatibility needs checking." Worked out from the register, so a provider who has ticked
-          a service but owns nothing for it finds out here rather than when a quote is refused. */}
-      {readiness.length > 0 ? (
-        <ul className="readiness-strip" aria-label="What you are ready for">
-          {readiness.map((r) => (
-            <li key={r.service} className={r.ready ? "readiness-strip__ok" : "readiness-strip__gap"}>
-              <span className="readiness-strip__dot" aria-hidden="true" />
-              {r.summary}
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
       <div className="equipment__top">
         <div className="equipment__filters">
           {/* Search is first and widest: a provider standing next to a machine reads the plate. */}
@@ -988,6 +974,21 @@ export function EquipmentList({
           </button>
         ) : null}
       </div>
+
+      {/* Below the filter bar, which is pulled up into the page header: drawn above it, the strip
+          ended up underneath it (Joseph, 9 Dec 2026). "Show readiness per service: Ploughing ready, Harrowing missing a harrow, or
+          Compatibility needs checking." Worked out from the register, so a provider who has ticked
+          a service but owns nothing for it finds out here rather than when a quote is refused. */}
+      {readiness.length > 0 ? (
+        <ul className="readiness-strip" aria-label="What you are ready for">
+          {readiness.map((r) => (
+            <li key={r.service} className={r.ready ? "readiness-strip__ok" : "readiness-strip__gap"}>
+              <span className="readiness-strip__dot" aria-hidden="true" />
+              {r.summary}
+            </li>
+          ))}
+        </ul>
+      ) : null}
 
       <div className="tabs tabs--page equipment__lists" role="tablist" aria-label="Your register">
         {(["machine", "equipment"] as const).map((id) => (

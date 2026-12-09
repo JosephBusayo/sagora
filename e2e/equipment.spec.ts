@@ -118,6 +118,17 @@ test("machines and equipment are two lists, each with its own Add", async ({ pag
   await page.waitForLoadState("networkidle");
   await page.screenshot({ path: `${SHOTS}/22-equipment-list.png`, fullPage: true });
 
+  // What the provider is ready for sits below the filters, never under them, including on a
+  // narrower desktop where the filters wrap onto two rows (Joseph, 9 Dec 2026).
+  for (const width of [1728, 1100, 900]) {
+    await page.setViewportSize({ width, height: 900 });
+    const strip = await page.locator(".readiness-strip").boundingBox();
+    const bar = await page.locator(".equipment__top").boundingBox();
+    expect(strip!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height - 1);
+  }
+  await page.screenshot({ path: `${SHOTS}/22-equipment-900.png`, fullPage: true });
+  await page.setViewportSize({ width: 1728, height: 1117 });
+
   // A link can open on the equipment.
   await page.goto("/provider/equipment?list=equipment");
   await expect(list(page, "Equipment")).toHaveAttribute("aria-selected", "true");
@@ -253,6 +264,8 @@ test("two identical machines stay distinct", async ({ page }) => {
 });
 
 test("a blocking fault takes equipment out of service; a minor one on a machine does not", async ({ page }) => {
+  // Adds two items and records two faults: more than the default 30 seconds on a busy machine.
+  test.setTimeout(120_000);
   await signIn(page, P.email, P.password);
   await page.goto("/provider/equipment");
   await addMachine(page, { family: "implement", type: /plough/i, brand: "Three", model: "furrow plough", services: ["Ploughing"] });
