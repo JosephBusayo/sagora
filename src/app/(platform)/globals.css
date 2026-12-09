@@ -790,7 +790,10 @@ a.topbar__round:hover, a.topbar__user:hover { background: var(--color-hover); te
 /* -------- equipment register -------- */
 /* The filters carry labels above their boxes, so the bar lines up on the boxes' bottom edge, and
    Add equipment is the boxes' height: one toolbar, not a button floating above it. */
-.equipment__top { display: flex; align-items: flex-end; justify-content: flex-end; gap: 10px; min-height: 49px; margin: -72px 0 23px; }
+/* Starts below the page title. It used to be pulled up level with it (-72px), which worked while
+   the bar was a short row on the right; with the search filling the row it rode over the title
+   on narrower desktops (Joseph, 9 Dec 2026). */
+.equipment__top { display: flex; align-items: flex-end; justify-content: flex-end; gap: 10px; min-height: 49px; margin: 0 0 23px; }
 .equipment__top > .button { flex: none; height: 50px; }
 .equipment-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(440px, 100%), 1fr)); gap: 13px 28px; }
 .asset { display: flex; flex-direction: column; gap: 12px; padding: 24px; background: var(--color-surface);

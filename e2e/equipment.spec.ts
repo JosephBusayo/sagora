@@ -120,12 +120,17 @@ test("machines and equipment are two lists, each with its own Add", async ({ pag
 
   // What the provider is ready for sits below the filters, never under them, including on a
   // narrower desktop where the filters wrap onto two rows (Joseph, 9 Dec 2026).
-  for (const width of [1728, 1100, 900]) {
+  // The filters also start below the page title at every width.
+  for (const width of [1728, 1440, 1280, 1100, 900]) {
     await page.setViewportSize({ width, height: 900 });
+    const head = await page.locator(".pagehead").boundingBox();
     const strip = await page.locator(".readiness-strip").boundingBox();
     const bar = await page.locator(".equipment__top").boundingBox();
-    expect(strip!.y).toBeGreaterThanOrEqual(bar!.y + bar!.height - 1);
+    expect(bar!.y, `filters at ${width}px`).toBeGreaterThanOrEqual(head!.y + head!.height - 1);
+    expect(strip!.y, `strip at ${width}px`).toBeGreaterThanOrEqual(bar!.y + bar!.height - 1);
   }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.screenshot({ path: `${SHOTS}/22-equipment-1280.png` });
   await page.screenshot({ path: `${SHOTS}/22-equipment-900.png`, fullPage: true });
   await page.setViewportSize({ width: 1728, height: 1117 });
 
