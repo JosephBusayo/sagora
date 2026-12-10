@@ -12,7 +12,7 @@ export const metadata: Metadata = {
     "What Sagora, farmers and providers each agree to: requests and quotes, deposits, job completion, holding periods, refunds, cancellations and disputes.",
 };
 
-const UPDATED = "2 December 2026";
+const UPDATED = "10 December 2026";
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
@@ -179,8 +179,9 @@ export default function Page() {
             apparent afterwards.
           </li>
           <li>
-            After that, the money held against that job becomes available for the provider to
-            withdraw, less Sagora&rsquo;s fee.
+            After that, the provider&rsquo;s price for that job becomes available for them to
+            withdraw. Sagora&rsquo;s fee was added to the farmer&rsquo;s total, so nothing is taken
+            from the provider&rsquo;s price.
           </li>
           <li>
             Each job stands alone. A completed and confirmed job can be withdrawn even while the

@@ -1,3 +1,5 @@
+import { FEE_POLICY } from "@/lib/fee";
+
 const FARMER = [
   ["Is my request a booking?", "No. A request asks providers for quotes. The work is booked once you accept a quote and your payment is in."],
   ["How do I pay?", "Once the provider has scheduled the work, open your request and choose Pay now to pay online through Monime. You can also pay the way agreed with Sagora and keep your receipt; the Sagora team records it. Your request shows what has arrived."],
@@ -8,7 +10,7 @@ const FARMER = [
 const PROVIDER = [
   ["How do I get requests?", "Once Sagora approves your business, requests appear under Requests. Send a quote from the request itself."],
   ["Can the same equipment go on two jobs?", "No. Equipment already committed for those dates is refused when you schedule a job."],
-  ["When am I paid?", "After the farmer confirms the work. A reported job is not a confirmed one. Sagora's fee is 10% of the agreed price after your first 20 paid jobs, and Payments shows it for every job. Approved money shows in your wallet."],
+  ["When am I paid?", `After the farmer confirms the work. A reported job is not a confirmed one. Sagora's fee of ${FEE_POLICY.percent}% is added to the farmer's total, so you receive your full price, and Payments shows it for every job. Approved money shows in your wallet.`],
   ["What if equipment breaks down?", "Report a fault on the equipment. A blocking fault flags its jobs as at risk and keeps the commitment on record."],
 ];
 
