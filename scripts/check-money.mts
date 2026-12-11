@@ -71,10 +71,12 @@ async function user(name: string, role = "farmer") {
      VALUES (?,?,?,?,?,?,?)`, id, name, `${id}@example.test`, true, role, now, now);
   return id;
 }
+// Ploughing and harvesting in Bo: sendQuote now checks coverage itself (go-live T3, 9 Dec 2026),
+// and the request-kinds case quotes a harvest.
 async function business(ownerId: string, name: string) {
   const id = randomUUID();
   await db.run(`INSERT INTO provider_business (id, user_id, name, phone, email, district, town, operating_districts, services, status, created_at, updated_at)
-     VALUES (?,?,?,'76000000',?,'Bo','Testville','["Bo"]','["ploughing"]','approved',?,?)`, id, ownerId, name, `${id}@example.test`, now, now);
+     VALUES (?,?,?,'76000000',?,'Bo','Testville','["Bo"]','["ploughing","harvesting"]','approved',?,?)`, id, ownerId, name, `${id}@example.test`, now, now);
   return id;
 }
 

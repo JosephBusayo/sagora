@@ -283,6 +283,15 @@ export async function sendQuote(requestId: string, businessId: string, actorId: 
   if (request.status === "cancelled") return { ok: false, reason: "That request was withdrawn by the farmer." };
   if (request.status === "completed") return { ok: false, reason: "That request is already finished." };
 
+  // Who may quote at all, asked here as well as in the form (go-live T3, 9 Dec 2026): an approved
+  // business, covering this district and service — or, for a direct request, the business it was
+  // sent to and nobody else.
+  const { getApprovedBusiness } = await import("./business");
+  const { coverageOf, covers } = await import("./coverage");
+  const who = await getApprovedBusiness(businessId);
+  if (!who) return { ok: false, reason: "Only a business approved by Sagora can send quotes." };
+  if (!covers(await coverageOf(who), request)) return { ok: false, reason: "This request is outside your district or services." };
+
   const existing = await currentQuote(requestId, businessId);
   if (existing?.status === "accepted") return { ok: false, reason: "Your quote has already been accepted." };
   if (existing?.status === "not_selected") {
@@ -317,6 +326,13 @@ export async function sendQuote(requestId: string, businessId: string, actorId: 
   // Every stage the farmer asked for. A single-service request is a list of one, so nothing below
   // has to ask which kind of request it is dealing with.
   const ops = await operationsFor(requestId);
+  // Every stage of a package has to be one this business covers in the request's district.
+  if (!request.directTo) {
+    const { coverageOf } = await import("./coverage");
+    const { coversEveryStage } = await import("./operations");
+    const covered = (await coverageOf(who)).areas.filter((a) => a.district === request.district).map((a) => a.service);
+    if (!coversEveryStage(covered, ops)) return { ok: false, reason: "This request needs a service your coverage does not include." };
+  }
   const plan: PlannedOperation[] = input.plan ?? (ops[0]
     ? [{
         operationId: ops[0].id, service: ops[0].service, sequence: 1,

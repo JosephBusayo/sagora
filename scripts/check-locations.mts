@@ -138,6 +138,71 @@ ok("a filtered list is in the same order",
   filtered.rows.every((r, i) => i === 0 || filtered.rows[i - 1].createdAt >= r.createdAt));
 ok("and the filter did not lose the newest", filtered.rows.some((r) => r.id === newer.id));
 
+/* ------------------------------ go-live T3: eligibility and access, in Tonkolili */
+
+// Karim, 9 Dec 2026: two providers and an unapproved one. A ploughing-only provider must never
+// receive a planting request; a direct request stays with its provider; an unapproved business
+// cannot quote; and one provider cannot read or act on another's records.
+console.log("\nT3: the right providers get the right requests, in Tonkolili");
+{
+  const quotes = await import("../src/lib/quotes");
+  const jobs = await import("../src/lib/jobs");
+  const equipment = await import("../src/lib/equipment");
+  const { machine, operator } = await import("./fixtures.mjs");
+  const ploughOnly = await provider("T3 Ploughing", "Tonkolili", ["Tonkolili"], ["ploughing"]);
+  const planter = await provider("T3 Planting", "Tonkolili", ["Tonkolili"], ["planting"]);
+  const pending = await provider("T3 Pending", "Tonkolili", ["Tonkolili"], ["planting"]);
+  await db.run("UPDATE provider_business SET status='submitted' WHERE id=?", pending.id);
+
+  const planting = await request("Tonkolili", "planting", "Mile 91");
+  const toldT3 = (await requests.providersCovering({ district: "Tonkolili", service: "planting" })).map((p) => p.businessId);
+  ok("a planting request reaches the planting provider", toldT3.includes(planter.id));
+  ok("and never the ploughing-only provider", !toldT3.includes(ploughOnly.id));
+  ok("nor an unapproved business", !toldT3.includes(pending.id));
+  ok("the ploughing-only provider's list does not show it",
+    !(await requests.browse({}, 1, ploughOnly)).rows.some((r) => r.id === planting.id));
+
+  // A ploughing-only provider with a tractor and a drill still cannot quote for planting.
+  const tractorP = await machine(ploughOnly.id, "T3 tractor");
+  const drillP = await machine(ploughOnly.id, "T3 drill", "seed_drill");
+  const driverP = await operator(ploughOnly.id, "T3 driver");
+  const sneak = await quotes.sendQuote(planting.id, ploughOnly.id, ploughOnly.owner, {
+    includes: "Drill", note: "", startDate: inDays(20), daysToComplete: 1, dailyRateMinor: 10000, amountMinor: 10000,
+    assetIds: [tractorP, drillP], operatorId: driverP, capacityConfirmed: true,
+  });
+  ok("a provider who does not cover the service cannot quote by posting directly", !sneak.ok);
+
+  const tractorX = await machine(pending.id, "Pending tractor");
+  const drillX = await machine(pending.id, "Pending drill", "seed_drill");
+  const driverX = await operator(pending.id, "Pending driver");
+  const unapproved = await quotes.sendQuote(planting.id, pending.id, pending.owner, {
+    includes: "Drill", note: "", startDate: inDays(20), daysToComplete: 1, dailyRateMinor: 10000, amountMinor: 10000,
+    assetIds: [tractorX, drillX], operatorId: driverX, capacityConfirmed: true,
+  });
+  ok("an unapproved business cannot quote", !unapproved.ok);
+
+  // A direct request to the planting provider is theirs alone.
+  const direct = await requests.createRequest(farmer, {
+    service: "ploughing", acres: 3, district: "Tonkolili", village: "Matotoka", landAccess: "easy", landCondition: "",
+    landClearance: "cleared", crop: "", notes: "", preferredDate: inDays(14), alternateDate: null,
+    contactName: "F", contactPhone: "76000111", contactEmail: "f@example.test", directTo: planter.id,
+  });
+  ok("a direct request is not offered to others who cover it",
+    !(await requests.browse({}, 1, ploughOnly)).rows.some((r) => r.id === direct.id));
+  const poach = await quotes.sendQuote(direct.id, ploughOnly.id, ploughOnly.owner, {
+    includes: "Plough", note: "", startDate: inDays(20), daysToComplete: 1, dailyRateMinor: 10000, amountMinor: 10000,
+    assetIds: [tractorP, await machine(ploughOnly.id, "T3 plough", "plough")], operatorId: driverP, capacityConfirmed: true,
+  });
+  ok("and nobody else can quote on it", !poach.ok);
+
+  // One provider's records are not another's.
+  const planterTractor = await machine(planter.id, "Planter tractor");
+  ok("a provider cannot open another's machine", (await equipment.getAsset(ploughOnly.id, planterTractor)) === null);
+  ok("nor report a fault on it", !(await equipment.reportFault(ploughOnly.id, ploughOnly.owner, planterTractor, "blocking", "Not mine")));
+  const otherJob = await db.get("SELECT id FROM job LIMIT 1") as { id: string } | undefined;
+  if (otherJob) ok("nor open a job that is not theirs", (await jobs.getJob(ploughOnly.id, otherJob.id)) === null);
+}
+
 console.log("\nNothing here touched the money");
 ok("the ledger was never involved", (await db.all("SELECT 1 FROM ledger_entry")).length === 0);
 
