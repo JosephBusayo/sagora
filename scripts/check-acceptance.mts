@@ -84,6 +84,10 @@ const plough = await addApproved(p.biz, p.owner, {
   kind: "plough", name: "A-Plough", identifier: "AC-P1", ownership: "owned", notes: "", specs: PLOUGH,
 });
 const kit = { assetIds: [tractor.id, plough.id] };
+// Planting takes a drill behind the tractor, and the server checks each stage's kit (9 Dec 2026).
+const drill = await addApproved(p.biz, p.owner, {
+  kind: "seed_drill", name: "A-Drill", identifier: "AC-D1", ownership: "owned", notes: "", specs: PLOUGH,
+});
 
 const farmer = await user("Acceptance Farmer");
 /**
@@ -182,7 +186,7 @@ await acceptance("A04", "A package plans and reserves each operation for its own
     operationId: o.id, service: o.service, sequence: o.sequence,
     startDate: inDays(day + i * 6), daysToComplete: 1, dailyRateMinor: 1000, amountMinor: 1000,
   }));
-  const whole = await send(r.id, plan[0]!.startDate, { plan });
+  const whole = await send(r.id, plan[0]!.startDate, { plan, assetIds: [...kit.assetIds, drill.id] });
   if (!whole.ok) return `the whole package was refused: ${whole.reason}`;
   const placed = await holds.forQuote(whole.quote.id);
   if (new Set(placed.map((h) => h.operationId)).size !== 2) return "the stages do not have their own holds";
@@ -205,7 +209,7 @@ await acceptance("A05", "Two providers cannot both reserve the same machine for 
 
   const { r: theirs } = await request();
   const borrowed = await quotes.sendQuote(theirs.id, other.biz, other.owner, {
-    ...quoteInput(other, start, { daysToComplete: 1, assetIds: [tractor.id] }), capacityConfirmed: true,
+    ...quoteInput(other, start, { daysToComplete: 1, assetIds: [tractor.id, other.implement] }), capacityConfirmed: true,
   });
   if (borrowed.ok) return "the borrower reserved a machine the owner already held";
   if (borrowed.reason.includes(r.reference)) return "the refusal leaked the owner's request reference";
@@ -288,7 +292,7 @@ await acceptance("A08", "A reschedule swaps reservations atomically; a failed ch
   const rival = await providerFixture("A08 Rival", "Bo", ["ploughing"]);
   const { r: theirs, start: theirStart } = await request();
   const theirQuote = await quotes.sendQuote(theirs.id, rival.biz, rival.owner, {
-    ...quoteInput(rival, theirStart, { daysToComplete: 1, assetIds: [rival.machine] }), capacityConfirmed: true,
+    ...quoteInput(rival, theirStart, { daysToComplete: 1, assetIds: [rival.machine, rival.implement] }), capacityConfirmed: true,
   });
   if (!theirQuote.ok) return `the rival could not quote: ${theirQuote.reason}`;
   await quotes.acceptQuote(theirQuote.quote.id, farmer);

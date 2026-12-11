@@ -79,6 +79,19 @@ async function business(ownerId: string, name: string) {
 }
 
 // A whole job, from request to agreement to a scheduled machine.
+/**
+ * The provider's real path to reporting work: tick the readiness checks, send the equipment, start,
+ * then report. Since R-02 (9 Dec 2026) a Sagora job cannot be reported straight from "scheduled",
+ * and none of these steps is allowed before the booking is paid.
+ */
+async function finishWork(biz: string, owner: string, jobId: string, acres: number) {
+  await jobs.saveReadiness(biz, owner, jobId, jobs.READY_CHECKS.map((c) => c.id));
+  const sent = await jobs.markMobilised(biz, owner, jobId);
+  if (!sent.ok) throw new Error(`fixture dispatch failed: ${sent.reason}`);
+  if (!(await jobs.startWork(biz, owner, jobId))) throw new Error("fixture start failed");
+  if (!(await jobs.reportWork(biz, owner, jobId, acres, "Done"))) throw new Error("fixture report failed");
+}
+
 async function paidJobFixture(label: string) {
   const farmer = await user(`Farmer ${label}`);
   // The machine and the driver have to exist before the quote now: sending one holds them.
@@ -120,6 +133,23 @@ console.log("\nPayments");
 const paid = await paidJobFixture("paid");
 const staffA = await user("Staff A", "staff");
 const staffB = await user("Staff B", "staff");
+// R-02, 9 Dec 2026: SG-1052 said "Scheduled" to its provider and opened the completion form while
+// the farmer had paid nothing. Until the booking is confirmed the job is provisional.
+console.log("\nAn unpaid booking is provisional");
+{
+  const listed = (await jobs.listJobs(paid.biz)).find((j) => j.id === paid.jobId)!;
+  await ok("the provider's job is marked awaiting payment", listed.awaitingPayment);
+  await ok("the dispatch gate names the missing payment", (await jobs.dispatchBlockers(paid.biz, paid.jobId)).includes(jobs.NOT_PAID_BLOCKER));
+  await jobs.saveReadiness(paid.biz, paid.owner, paid.jobId, jobs.READY_CHECKS.map((c) => c.id));
+  await ok("the equipment cannot be sent out", !(await jobs.markMobilised(paid.biz, paid.owner, paid.jobId)).ok);
+  await db.run("UPDATE job SET mobilised_at=? WHERE id=?", new Date().toISOString(), paid.jobId);
+  await ok("work cannot be started, even with the dispatch forced", !(await jobs.startWork(paid.biz, paid.owner, paid.jobId)));
+  await ok("work cannot be reported from the schedule", !(await jobs.reportWork(paid.biz, paid.owner, paid.jobId, 4, "Done")));
+  await db.run("UPDATE job SET status='in_progress' WHERE id=?", paid.jobId);
+  await ok("nor once it is forced to started", !(await jobs.reportWork(paid.biz, paid.owner, paid.jobId, 4, "Done")));
+  // Put the job back where the next checks expect it: scheduled, not yet sent.
+  await db.run("UPDATE job SET status='scheduled', mobilised_at=NULL, ready_at=NULL, ready_checks='' WHERE id=?", paid.jobId);
+}
 {
   const part = await payments.recordPayment(staffA, {
     requestId: paid.req.id, amountMinor: 50000, method: "mobile_money", externalRef: "MM-0001", note: "",
@@ -143,6 +173,10 @@ const staffB = await user("Staff B", "staff");
   await ok("paying the balance books the job", rest.ok && rest.outcome === "booked");
   // The booking records what the provider is owed, which is their price, not the farmer's total.
   await ok("the booking exists", (await payments.bookingFor(paid.req.id))?.amountMinor === 150000);
+  await ok("a paid job is no longer awaiting payment",
+    !(await jobs.listJobs(paid.biz)).find((j) => j.id === paid.jobId)!.awaitingPayment);
+  await ok("and payment is no longer what stops dispatch",
+    !(await jobs.dispatchBlockers(paid.biz, paid.jobId)).includes(jobs.NOT_PAID_BLOCKER));
   await ok("all of it is held against the job", await payments.fundsFor(paid.req.id) === 165000);
 
   const third = await payments.recordPayment(staffA, {
@@ -150,6 +184,31 @@ const staffB = await user("Staff B", "staff");
   });
   await ok("a booked job refuses further payment", !third.ok);
   await ok("the ledger still balances", await ledger.ledgerIsBalanced());
+}
+
+// R-03, 9 Dec 2026: one fee rule on every screen. Karim's own example: a Le200 provider price,
+// Le20 fee, Le220 for the farmer, with no free period for a provider's first jobs.
+console.log("\nOne fee rule: provider 200, fee 20, farmer 220");
+{
+  await ok("the fee on a 200.00 price is 20.00", fee.serviceFeeOn(20000) === 2000);
+  await ok("the farmer's total is 220.00", fee.farmerTotal(20000, fee.serviceFeeOn(20000)) === 22000);
+  // Karim, 11 Nov: half the provider's price confirms the booking, and the fee is paid with it in
+  // full rather than halved (lib/payments.ts depositRequired).
+  await ok("the deposit is half the price plus the whole fee: 120.00", payments.depositOutstanding(20000, 2000, 0) === 12000);
+  await ok("and the balance after it is 100.00", 22000 - payments.depositOutstanding(20000, 2000, 0) === 10000);
+  const full = settlement.splitHeld(22000, { amountMinor: 20000, feeMinor: 2000 });
+  await ok("paid in full, the provider is owed exactly their 200.00", full.netMinor === 20000 && full.feeMinor === 2000);
+  const afterRefund = settlement.splitHeld(22000 - 5500, { amountMinor: 20000, feeMinor: 2000 });
+  await ok("after a 55.00 refund the three figures still add up", afterRefund.netMinor + afterRefund.feeMinor === 16500);
+  await ok("and the provider's share stays in proportion to their price", afterRefund.netMinor === 15000 && afterRefund.feeMinor === 1500);
+
+  // A brand-new provider's very first job carries the fee: there is no introductory period.
+  const first = await paidJobFixture("first-job");
+  const firstAgreement = (await quotes.agreementFor(first.req.id))!;
+  await ok("a provider's first job is charged the fee, not waived",
+    firstAgreement.feeMinor === fee.serviceFeeOn(firstAgreement.amountMinor) && firstAgreement.feeMinor > 0);
+  await ok("and the farmer's total is the price plus that fee",
+    firstAgreement.farmerTotalMinor === firstAgreement.amountMinor + firstAgreement.feeMinor);
 }
 
 console.log("\nPayment received, booking not confirmed");
@@ -164,10 +223,11 @@ console.log("\nPayment received, booking not confirmed");
   // A second machine for the competing job: the first is already held by the fixture's own quote,
   // which is exactly the rule being relied on here.
   const mach2 = await machine(late.biz, "Late tractor two");
+  const plough2 = await machine(late.biz, "Late plough two", "plough");
   const driver2 = await operator(late.biz, "Late driver two");
   const q2 = await quotes.sendQuote(other.id, late.biz, late.owner, {
     amountMinor: 50000, includes: "Tractor", startDate: inDays(20), note: "", daysToComplete: 2,
-    dailyRateMinor: 25000, assetIds: [mach2], operatorId: driver2,
+    dailyRateMinor: 25000, assetIds: [mach2, plough2], operatorId: driver2,
   });
   if (!q2.ok) throw new Error(q2.reason);
   await quotes.acceptQuote(q2.quote.id, late.farmer);
@@ -209,8 +269,7 @@ console.log("\nPayout");
   const early = await settlement.preparePayout(staffA, paid.req.id);
   await ok("no payout before the farmer confirms delivery", !early.ok);
 
-  await jobs.startWork(paid.biz, paid.owner, paid.jobId);
-  await jobs.reportWork(paid.biz, paid.owner, paid.jobId, 4, "Done");
+  await finishWork(paid.biz, paid.owner, paid.jobId, 4);
   const reported = await settlement.preparePayout(staffA, paid.req.id);
   await ok("a reported job is not a confirmed one", !reported.ok);
 
@@ -288,8 +347,7 @@ console.log("\nDisputes");
   async function disputed(label: string, ref: string) {
     const d = await paidJobFixture(label);
     await payments.recordPayment(staffA, { requestId: d.req.id, amountMinor: 150000, method: "bank", externalRef: ref, note: "" });
-    await jobs.startWork(d.biz, d.owner, d.jobId);
-    await jobs.reportWork(d.biz, d.owner, d.jobId, 4, "Done");
+    await finishWork(d.biz, d.owner, d.jobId, 4);
     await jobs.raiseConcern(d.farmer, d.req.id, "Half the field was missed");
     return d;
   }
@@ -318,6 +376,7 @@ console.log("\nRequest kinds");
   const biz = await business(owner, "Direct Business");
   // A quote now holds actual resources, so this business needs some before it can send one.
   const mach = await machine(biz, "Direct tractor");
+  const directPlough = await machine(biz, "Direct plough", "plough");
   const driver = await operator(biz, "Direct driver");
   const kit = (over: {
     amountMinor: number; includes: string; startDate: string; assetIds?: string[]; operatorId?: string;
@@ -327,7 +386,7 @@ console.log("\nRequest kinds");
     const days = 2;
     const rate = over.amountMinor / days;
     if (!Number.isInteger(rate)) throw new Error(`${over.amountMinor} does not divide into ${days} days`);
-    return { note: "", daysToComplete: days, dailyRateMinor: rate, assetIds: [mach], operatorId: driver, ...over };
+    return { note: "", daysToComplete: days, dailyRateMinor: rate, assetIds: [mach, directPlough], operatorId: driver, ...over };
   };
   const other = await user("Owner other", "provider");
   const otherBiz = await business(other, "Other Business");
@@ -343,7 +402,9 @@ console.log("\nRequest kinds");
 
   const harvest = await requests.createRequest(farmer, { ...base, service: "harvesting", crop: "Rice" });
   await ok("the crop is kept on the request", harvest.crop === "Rice");
-  const quoted = await quotes.sendQuote(harvest.id, biz, owner, kit({ amountMinor: 90000, includes: "Harvest", startDate: inDays(20) }));
+  // Harvesting takes a combine, not a tractor and plough.
+  const combine = await machine(biz, "Direct combine", "combine");
+  const quoted = await quotes.sendQuote(harvest.id, biz, owner, kit({ amountMinor: 90000, includes: "Harvest", startDate: inDays(20), assetIds: [combine] }));
   if (!quoted.ok) throw new Error("harvest quote failed");
   await quotes.acceptQuote(quoted.quote.id, farmer);
   const job = (await jobs.jobForRequest(harvest.id))!;
@@ -376,8 +437,9 @@ console.log("\nRequest kinds");
   const own = await requests.createRequest(farmer, base);
   // A second machine, because the first is held for these dates by the quote just above.
   const mach2 = await machine(biz, "Direct tractor two");
+  const directPlough2 = await machine(biz, "Direct plough two", "plough");
   const driver2 = await operator(biz, "Direct driver two");
-  const q2 = await quotes.sendQuote(own.id, biz, owner, kit({ amountMinor: 70000, includes: "Plough", startDate: inDays(30), assetIds: [mach2], operatorId: driver2 }));
+  const q2 = await quotes.sendQuote(own.id, biz, owner, kit({ amountMinor: 70000, includes: "Plough", startDate: inDays(30), assetIds: [mach2, directPlough2], operatorId: driver2 }));
   if (!q2.ok) throw new Error("own quote failed");
   await ok("a coordinator cannot accept for a farmer with an account", !(await quotes.acceptQuote(q2.quote.id, staffA, true)).ok);
   await requests.logContact(staffA, assisted.id, "Called back, no answer");
@@ -564,9 +626,7 @@ console.log("\nRevenue per machine, net of fees and attributable refunds");
   });
   const job = (await jobs.jobForRequest(req.id))!;
   await jobs.saveReadiness(p.biz, p.owner, job.id, jobs.READY_CHECKS.map((c) => c.id));
-  await jobs.markMobilised(p.biz, p.owner, job.id);
-  await jobs.startWork(p.biz, p.owner, job.id);
-  await jobs.reportWork(p.biz, p.owner, job.id, 4, "Done");
+  await finishWork(p.biz, p.owner, job.id, 4);
   await jobs.confirmDelivery(farmer, req.id);
   // Past the holding period, so this case can get on with the arithmetic it is actually about.
   await db.run("UPDATE job SET confirmed_at=? WHERE request_id=?",
@@ -659,8 +719,7 @@ console.log("\nA wallet tells locked money from money that can be taken out");
   await ok("nothing is clearing yet", before.maturingMinor === 0);
   await ok("and what the farmer paid is counted as received", before.receivedMinor > 0);
 
-  await jobs.startWork(w.biz, w.owner, w.jobId);
-  await jobs.reportWork(w.biz, w.owner, w.jobId, 2, "Done");
+  await finishWork(w.biz, w.owner, w.jobId, 2);
   await jobs.confirmDelivery(w.farmer, w.req.id);
   const clearing = await settlement.walletFor(w.biz);
   await ok("once confirmed it is clearing, not held", clearing.maturingMinor > 0 && clearing.heldMinor === 0);
@@ -674,8 +733,7 @@ console.log("\nOne job's money never unlocks another's");
 {
   const done = await fullyPaid("two done", "MM-TWO-1");
   const open = await fullyPaid("two open", "MM-TWO-2");
-  await jobs.startWork(done.biz, done.owner, done.jobId);
-  await jobs.reportWork(done.biz, done.owner, done.jobId, 2, "Done");
+  await finishWork(done.biz, done.owner, done.jobId, 2);
   await jobs.confirmDelivery(done.farmer, done.req.id);
   await db.run("UPDATE job SET confirmed_at=? WHERE request_id=?",
     new Date(Date.now() - (settlement.HOLD_HOURS + 1) * 3600_000).toISOString(), done.req.id);
@@ -687,8 +745,7 @@ console.log("\nOne job's money never unlocks another's");
 console.log("\nWork the farmer never answered about goes to staff, never to a timer");
 {
   const quiet = await fullyPaid("silent", "MM-SILENT-1");
-  await jobs.startWork(quiet.biz, quiet.owner, quiet.jobId);
-  await jobs.reportWork(quiet.biz, quiet.owner, quiet.jobId, 2, "Done");
+  await finishWork(quiet.biz, quiet.owner, quiet.jobId, 2);
   await ok("a job reported today is not chased yet",
     !(await settlement.unansweredCompletions()).some((u) => u.requestId === quiet.req.id));
 
@@ -707,8 +764,7 @@ console.log("\nSending a payout through Monime cannot pay what was not approved"
   // Nothing in this suite configures Monime, which is the point: a system with no payment
   // provider must behave exactly as it did before automatic payouts were written.
   const w = await fullyPaid("auto", "MM-AUTO-1");
-  await jobs.startWork(w.biz, w.owner, w.jobId);
-  await jobs.reportWork(w.biz, w.owner, w.jobId, 2, "Done");
+  await finishWork(w.biz, w.owner, w.jobId, 2);
   await jobs.confirmDelivery(w.farmer, w.req.id);
   await db.run("UPDATE job SET confirmed_at=? WHERE request_id=?",
     new Date(Date.now() - (settlement.HOLD_HOURS + 1) * 3600_000).toISOString(), w.req.id);
@@ -881,8 +937,7 @@ console.log("\nTranscribing a voice note is capped per caller");
   await payments.recordPayment(staffA, {
     requestId: f.req.id, amountMinor: 165000, method: "mobile_money", externalRef: "MM-EXACT", note: "",
   });
-  await jobs.startWork(f.biz, f.owner, f.jobId);
-  await jobs.reportWork(f.biz, f.owner, f.jobId, 4, "Done");
+  await finishWork(f.biz, f.owner, f.jobId, 4);
   await jobs.confirmDelivery(f.farmer, f.req.id);
   await db.run("UPDATE job SET confirmed_at=? WHERE request_id=?",
     new Date(Date.now() - (settlement.HOLD_HOURS + 1) * 3600_000).toISOString(), f.req.id);
@@ -955,6 +1010,19 @@ console.log("\nA farmer who cancels before work starts gets their money back, le
   const none = await settlement.cancelBooking(u.farmer, u.req.id);
   await ok("an unpaid booking cancels with nothing to refund", none.ok && none.value?.refundMinor === 0);
   await ok("and no refund is prepared", (await settlement.releasesFor(u.req.id)).length === 0);
+
+  // R-02: the provider's Payments row for a cancelled booking says nothing is due.
+  const cancelledRow = (await settlement.earningsFor(c.biz)).find((r) => r.requestId === c.req.id)!;
+  await ok("the provider's payment row is marked cancelled", cancelledRow.cancelled);
+
+  // R-07: cancelled work is not in Reports' "Total agreed", so the card equals its rows.
+  const { reportFor } = await import("../src/lib/reports");
+  for (const biz of [c.biz, u.biz]) {
+    const rep = await reportFor(biz);
+    await ok("Total agreed leaves out cancelled work and equals the rows below it",
+      rep.agreedMinor === rep.byService.reduce((sum, row) => sum + row.agreedMinor, 0));
+    await ok("and a business whose only booking was cancelled shows nothing agreed", rep.agreedMinor === 0);
+  }
 }
 
 console.log("\nQA-02: a provider's balance is their price, never Sagora's fee on top");

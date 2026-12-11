@@ -29,7 +29,7 @@ const shares = await import("../src/lib/shares");
 const flags = await import("../src/lib/flags");
 const cat = await import("../src/lib/catalogue");
 const { setSetting } = await import("../src/lib/follow-ups");
-const { inDays, provider: providerFixture, quoteInput, user } = await import("./fixtures.mjs");
+const { inDays, machine, provider: providerFixture, quoteInput, user } = await import("./fixtures.mjs");
 
 const fails: string[] = [];
 let n = 0;
@@ -90,6 +90,10 @@ ok("five stages is a season's plan, not a job",
 console.log("\nAll stages must be covered before the package is quoted");
 const partial = await providerFixture("Partial", "Bo", ["ploughing"]);
 const whole = await providerFixture("Whole", "Bo", ALL);
+// A package of ploughing, harrowing and planting takes a plough, a harrow and a drill behind the
+// tractor, and the server checks each stage's kit (go-live T2, 9 Dec 2026).
+const wholeKit = [whole.machine, whole.implement,
+  await machine(whole.biz, "Harrow Whole", "harrow"), await machine(whole.biz, "Drill Whole", "seed_drill")];
 const seen = await requests.browse({}, 1, { id: partial.biz, operatingDistricts: ["Bo"], services: ["ploughing"] });
 ok("a provider who only ploughs does not see the package",
   !seen.rows.some((r) => r.id === pack.id));
@@ -118,7 +122,7 @@ const plan = packOps.map((o, i) => ({
   startDate: inDays(20 + i * 5), daysToComplete: 2, dailyRateMinor: 50000, amountMinor: 100000,
 }));
 const sent = await quotes.sendQuote(pack.id, whole.biz, whole.owner,
-  { ...quoteInput(whole, inDays(20)), plan, capacityConfirmed: true });
+  { ...quoteInput(whole, inDays(20), { assetIds: wholeKit }), plan, capacityConfirmed: true });
 ok("the package is quoted", sent.ok);
 const quote = sent.ok ? sent.quote : null;
 ok("the quote carries a plan per stage", quote?.plan.length === 3);
@@ -126,7 +130,8 @@ ok("the total is the stages added up", quote?.amountMinor === 300000);
 ok("the quote starts on the first stage", quote?.startDate === inDays(20));
 
 const placed = quote ? await holds.forQuote(quote.id) : [];
-ok("two resources held per stage, six in all", placed.length === 6);
+// Every machine and implement on the quote, plus the operator, for each of the three stages.
+ok("every resource held for every stage", placed.length === (wholeKit.length + 1) * 3);
 ok("each hold knows which stage it is for",
   new Set(placed.map((h) => h.operationId)).size === 3);
 ok("the windows are the stages' own, not one long block",
@@ -348,7 +353,7 @@ const borrowReq = await requests.createRequest(sharedFarmer, {
   contactEmail: "shared@example.test", submissionKey: null,
 });
 const borrowed = await quotes.sendQuote(borrowReq.id, borrower.biz, borrower.owner, {
-  ...quoteInput(borrower, inDays(110), { daysToComplete: 1, assetIds: [owner.machine] }),
+  ...quoteInput(borrower, inDays(110), { daysToComplete: 1, assetIds: [owner.machine, borrower.implement] }),
   capacityConfirmed: true,
 });
 ok("the borrower can quote the borrowed machine", borrowed.ok);

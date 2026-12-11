@@ -367,6 +367,11 @@ export type AssetInput = {
 
 /** The columns the handover added, in one place so add and update cannot drift apart. */
 function extras(input: AssetInput, now: string) {
+  // The form refuses this with a message beside the field; this is the floor under it, so a lease
+  // that ends before it starts can never be stored by any way in (go-live T4, 9 Dec 2026).
+  if (input.ownership === "leased" && input.leaseFrom && input.leaseTo && input.leaseTo.trim() < input.leaseFrom.trim()) {
+    throw new Error("The lease cannot end before it starts");
+  }
   const specs = cleanSpecs(input.kind, input.specs ?? {});
   // Location is only stamped when somebody actually said where it is.
   const located = (input.location ?? "").trim() || (input.custodian ?? "").trim();

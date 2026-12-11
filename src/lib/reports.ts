@@ -20,6 +20,9 @@ export type Report = {
 
 const n = (v: unknown) => Number(v ?? 0);
 
+/** Agreed work that still stands: neither the job nor the request was cancelled. */
+const NOT_CANCELLED = "COALESCE(j.status,'') <> 'cancelled' AND r.status <> 'cancelled'";
+
 export async function reportFor(businessId: string): Promise<Report> {
   // One request counts once, however many versions of the quote were sent.
   const quotes = await db.get(`SELECT COUNT(DISTINCT request_id) AS sent,
@@ -33,7 +36,12 @@ export async function reportFor(businessId: string): Promise<Report> {
        FROM job j JOIN service_request r ON r.id = j.request_id WHERE j.business_id=?`, businessId) as { done: unknown; open: unknown; acres: unknown };
 
   const money = await db.get(`SELECT
-         (SELECT COALESCE(SUM(a.amount_minor),0) FROM agreement a WHERE a.business_id=?) AS agreed,
+         -- Cancelled work is not agreed value any more. The same rule as the Work by service rows
+         -- below, so the card is always the sum of them (R-07, 9 Dec 2026: SG-1052's cancelled
+         -- Le200 twice over made the card Le404 against Le4 of rows).
+         (SELECT COALESCE(SUM(a.amount_minor),0) FROM agreement a
+            JOIN service_request r ON r.id = a.request_id LEFT JOIN job j ON j.request_id = a.request_id
+            WHERE a.business_id=? AND ${NOT_CANCELLED}) AS agreed,
          (SELECT COALESCE(SUM(x.net_minor),0) FROM release x JOIN agreement a ON a.request_id = x.request_id
             WHERE a.business_id=? AND x.kind='payout' AND x.status='paid') AS paid`, businessId, businessId) as { agreed: unknown; paid: unknown };
 
@@ -41,7 +49,7 @@ export async function reportFor(businessId: string): Promise<Report> {
          SUM(COALESCE(j.reported_acres, r.acres)) AS acres, SUM(a.amount_minor) AS agreed
        FROM agreement a JOIN service_request r ON r.id = a.request_id
        LEFT JOIN job j ON j.request_id = a.request_id
-       WHERE a.business_id=? AND COALESCE(j.status,'') <> 'cancelled'
+       WHERE a.business_id=? AND ${NOT_CANCELLED}
        GROUP BY r.service ORDER BY COUNT(*) DESC, r.service ASC`, businessId) as { service: string; jobs: unknown; acres: unknown; agreed: unknown }[];
 
   const byMachine = await db.all(`SELECT e.id, e.name, e.kind, e.status,

@@ -59,10 +59,11 @@ const f2 = await user("Farmer Two");
 const r2 = await req(f2, "Farmer Two");
 // A quote holds actual resources now, so the business needs them before it can send one.
 const mach = await machine(biz, "Admin tractor");
+const admPlough = await machine(biz, "Admin plough", "plough");
 const driver = await operator(biz, "Admin driver");
 const q = await sendQuote(r2.id, biz, owner, {
   amountMinor: 50000, includes: "Tractor", startDate: "2027-03-01", note: "", daysToComplete: 1,
-  dailyRateMinor: 50000, assetIds: [mach], operatorId: driver,
+  dailyRateMinor: 50000, assetIds: [mach, admPlough], operatorId: driver,
 });
 ok("the quote was sent", q.ok);
 const d2 = await admin.deleteRequest(boss, r2.id);

@@ -136,8 +136,14 @@ export function AssetModal({ asset, category: asked = "machine", machines = [], 
   // Moving on checks only what this step asks for; the server checks it all again.
   const next = () => steps.next(() => {
     const fd = new FormData(form.current!);
+    // A lease that ends before it starts stops here, at the step it is typed on, rather than after
+    // photos on the last step (Karim, 9 Dec 2026). The server refuses it again either way.
+    const leaseFrom = String(fd.get("leaseFrom") ?? "");
+    const leaseTo = String(fd.get("leaseTo") ?? "");
+    const reversedLease = fd.get("ownership") === "leased" && leaseFrom && leaseTo && leaseTo < leaseFrom;
     return step === 0
-      ? (!fd.get("kind") ? "Choose the equipment type" : !String(fd.get("brand") ?? "").trim() ? "Enter the brand" : !String(fd.get("model") ?? "").trim() ? "Enter the model" : "")
+      ? (!fd.get("kind") ? "Choose the equipment type" : !String(fd.get("brand") ?? "").trim() ? "Enter the brand" : !String(fd.get("model") ?? "").trim() ? "Enter the model"
+        : reversedLease ? "The lease cannot end before it starts" : "")
       : fd.getAll("services").length === 0 ? "Choose what this equipment is used for"
       // The server refuses a machine without its critical specifications. Asked here too, so
       // nobody adds photos on the last step only to be sent back to this one (sign-up sweep,

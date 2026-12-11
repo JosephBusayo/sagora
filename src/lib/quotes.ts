@@ -251,6 +251,29 @@ export async function getQuote(id: string): Promise<Quote | null> {
 export type SendResult = { ok: true; quote: Quote } | { ok: false; reason: string };
 
 /**
+ * Why this operator and these machines cannot be committed to this work, or null when they can:
+ * the operator is an active member of the business, the machines can do every service asked for
+ * (lib/pairing.ts quoteKitProblem), and any leased machine is on lease for every day of it.
+ * Asked when a quote is sent and again when it is accepted.
+ */
+async function quoteResourceProblem(
+  businessId: string, operatorId: string, services: readonly string[], assetIds: readonly string[], from: string, to: string,
+): Promise<string | null> {
+  const operator = await db.get(`SELECT id FROM team_member WHERE id=? AND business_id=? AND status='active'`, operatorId, businessId);
+  if (!operator) return "The operator for this work is not an active member of the team. Choose another operator.";
+  const { quoteKitProblem, leaseGap } = await import("./pairing");
+  const { getAsset } = await import("./equipment");
+  const kit = await quoteKitProblem(businessId, services, assetIds);
+  if (kit) return kit;
+  for (const id of assetIds) {
+    const asset = await getAsset(businessId, id);
+    const gap = asset ? leaseGap(asset, from, to) : null;
+    if (gap) return `${gap} Choose another machine, or other dates.`;
+  }
+  return null;
+}
+
+/**
  * Sends a quote, or replaces this business's previous one with a new version.
  * The old version is kept and marked superseded, so what the farmer saw is never rewritten.
  */
@@ -309,6 +332,14 @@ export async function sendQuote(requestId: string, businessId: string, actorId: 
   if (planWrong) return { ok: false, reason: planWrong };
 
   const span = spanOf(plan);
+
+  // What the quote commits has to be able to do the work, on every day of it, whoever is calling.
+  // The form checks all of this first so it can say it next to the field; these are the same
+  // rules again, here, so no other way in can skip them (go-live T2 and R-05/R-06, 9 Dec 2026).
+  const resourceProblem = await quoteResourceProblem(businessId, input.operatorId,
+    plan.length ? plan.map((s) => s.service) : [request.service], input.assetIds, span.startDate, span.endDate);
+  if (resourceProblem) return { ok: false, reason: resourceProblem };
+
   // The quote's own total is the stages added up. For one stage that is the amount the provider
   // typed; for a package it is the sum, so the agreement and the ledger carry on posting one figure.
   const amountMinor = plan.length > 1 ? planTotal(plan) : input.amountMinor;
@@ -476,6 +507,15 @@ export async function acceptQuote(quoteId: string, farmerId: string, onBehalf = 
   // A package runs from its first stage to its last, so what the job owns is the whole span. For a
   // single-stage quote this is the same answer endDateOf has always given.
   const span = quote.plan.length > 0 ? spanOf(quote.plan) : { startDate: quote.startDate, endDate: endDateOf(quote) };
+  // The kit, the operator and any lease, asked again: a quote can sit for two days, and an
+  // implement retired or a lease shortened since then must not become a booking (go-live T2).
+  if (quote.operatorId && quote.assetIds.length) {
+    const problem = await quoteResourceProblem(quote.businessId, quote.operatorId,
+      quote.plan.length ? quote.plan.map((s) => s.service) : [request.service], quote.assetIds, span.startDate, span.endDate);
+    if (problem) {
+      return { ok: false, reason: "The equipment or operator on this quote can no longer do the work. Ask the provider for a new quote." };
+    }
+  }
   const endDate = span.endDate;
   const travel = await travelDays();
   const block = blockWindow(span.startDate, endDate, travel);

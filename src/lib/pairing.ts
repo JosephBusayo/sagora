@@ -5,6 +5,7 @@ import { audit } from "./business";
 import { getSetting } from "./follow-ups";
 import { article, canPower, implementKindsFor, isSelfContainedFor, kindLabelOf, kitFor, kitSentence, mountsOn, serviceLabelOf } from "./catalogue";
 import { listAssets, unavailableReason, type Asset } from "./equipment";
+import { usableAssets } from "./shares";
 
 /**
  * Whether a particular machine and a particular implement actually go together, and what a
@@ -348,7 +349,8 @@ const pairingFault = (why: string): KitProblem => ({ why, pairing: true, cause: 
  * as "the equipment you chose is wrong".
  */
 async function registerProblem(businessId: string, service: string): Promise<KitProblem | null> {
-  const all = await listAssets(businessId);
+  // Its own machines and any lent to it: a borrowed machine is quoted through the same holds.
+  const all = await usableAssets(businessId);
   const live = all.filter((a) => a.condition !== "retired" && a.status !== "retired");
   const relevant = (a: Asset) => canPower(service, a.kind) || implementKindsFor(service).includes(a.kind);
   const usable = live.filter((a) => relevant(a) && a.review === "approved" && unavailableReason(a) === null);
@@ -390,7 +392,7 @@ export async function kitProblem(
   if (register) return register;
 
   if (assetIds.length === 0) return kitFault("Choose the equipment for this work.");
-  const assets = (await listAssets(businessId)).filter((a) => assetIds.includes(a.id));
+  const assets = (await usableAssets(businessId)).filter((a) => assetIds.includes(a.id));
   if (assets.length !== assetIds.length) return kitFault("Some of that equipment is not on your register.");
 
   const kit = kitFor(service);
@@ -422,6 +424,37 @@ export async function kitProblem(
       : `Nobody has confirmed that ${names} fits the machine you chose for ${serviceLabelOf(service).toLowerCase()}. ` +
         "Record the pairing on the Equipment screen first.");
   }
+  return null;
+}
+
+/**
+ * The one answer every quote path asks: can these machines do every one of these services?
+ * Null when they can, or the provider-facing reason when they cannot.
+ *
+ * The same rule the quote form has always applied (the catalogue always blocks; the pairing
+ * judgement only while `pairing_enforced` is on), moved here so sendQuote and acceptQuote apply it
+ * too rather than trusting whoever called them (R-06 / go-live T2, 9 Dec 2026).
+ */
+export async function quoteKitProblem(
+  businessId: string, services: readonly string[], assetIds: readonly string[],
+): Promise<string | null> {
+  const enforced = await pairingEnforced();
+  for (const service of new Set(services)) {
+    const issue = await kitProblem(businessId, service, assetIds);
+    if (issue && (!issue.pairing || enforced)) return issue.why;
+  }
+  return null;
+}
+
+/**
+ * Whether a leased machine is on lease for every day of the work. A lease with no end date stays
+ * open-ended, as it always has; one that ends before the work does, or starts after it begins,
+ * cannot be committed to it. Owned machines always pass.
+ */
+export function leaseGap(a: Pick<Asset, "name" | "ownership" | "leaseFrom" | "leaseTo">, from: string, to: string): string | null {
+  if (a.ownership !== "leased") return null;
+  if (a.leaseTo && to > a.leaseTo) return `${a.name} is leased only until ${a.leaseTo}, before this work ends.`;
+  if (a.leaseFrom && from < a.leaseFrom) return `${a.name} is not on lease until ${a.leaseFrom}, after this work starts.`;
   return null;
 }
 

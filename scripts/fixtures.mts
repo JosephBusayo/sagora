@@ -59,7 +59,26 @@ export async function business(ownerId: string, name: string, district = "Bo", s
 }
 
 /** A machine on the register, ready to be held by a quote. */
-export async function machine(businessId: string, name: string, kind = "machine"): Promise<string> {
+/**
+ * The critical specifications each kind needs before it can be put on a job. A tractor without its
+ * power and hitch is blocked by the register, exactly as a real one would be.
+ */
+const SPECS: Record<string, Record<string, string>> = {
+  tractor: { power: "90", hitch: "Three-point category 2", lift: "2500" },
+  plough: { powerNeeded: "70", hitch: "Three-point category 2" },
+  harrow: { powerNeeded: "60", hitch: "Three-point category 2" },
+  seed_drill: { powerNeeded: "60", hitch: "Three-point category 2" },
+  reaper: { powerNeeded: "50", hitch: "Three-point category 2" },
+  combine: { ownEngine: "Own engine", power: "120", header: "3" },
+};
+
+/**
+ * A machine on the register. A tractor by default, because ploughing takes a tractor and a plough
+ * and the server now checks that whoever calls it (go-live T2, 9 Dec 2026): the old default, a
+ * generic "machine", could not plough and was only ever let through because the check lived in
+ * the quote form.
+ */
+export async function machine(businessId: string, name: string, kind = "tractor"): Promise<string> {
   const id = randomUUID();
   // Approved on the way in: these stand for machines already on the register and already
   // working. The approval gate itself is proved in check-register.mts, which sets `review` by
@@ -69,6 +88,7 @@ export async function machine(businessId: string, name: string, kind = "machine"
        reviewed_at, created_at, updated_at)
      VALUES (?,?,?,?,?,'owned','', '', '', '', '', '', ?, 'available', 'approved', 'fixture', ?, ?, ?)`,
     id, businessId, kind, name, `SN-${id.slice(0, 8)}`, "ploughing,harvesting,planting", now(), now(), now());
+  if (SPECS[kind]) await db.run("UPDATE equipment SET specs=? WHERE id=?", JSON.stringify(SPECS[kind]), id);
   return id;
 }
 
@@ -82,7 +102,7 @@ export async function operator(businessId: string, name: string): Promise<string
   return id;
 }
 
-export type Provider = { owner: string; biz: string; machine: string; operator: string };
+export type Provider = { owner: string; biz: string; machine: string; implement: string; operator: string };
 
 /** Everything one provider needs before they can quote: a login, a business, a machine, a driver. */
 export async function provider(label: string, district = "Bo", services = ["ploughing"]): Promise<Provider> {
@@ -91,6 +111,7 @@ export async function provider(label: string, district = "Bo", services = ["plou
   return {
     owner, biz,
     machine: await machine(biz, `Tractor ${label}`),
+    implement: await machine(biz, `Plough ${label}`, "plough"),
     operator: await operator(biz, `Driver ${label}`),
   };
 }
@@ -109,7 +130,7 @@ export function quoteInput(p: Provider, startDate: string, over: Partial<{
     note: over.note ?? "",
     daysToComplete,
     dailyRateMinor: over.dailyRateMinor ?? Math.floor(amountMinor / daysToComplete),
-    assetIds: over.assetIds ?? [p.machine],
+    assetIds: over.assetIds ?? [p.machine, p.implement],
     operatorId: over.operatorId ?? p.operator,
   };
 }

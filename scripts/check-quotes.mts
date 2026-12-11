@@ -67,8 +67,14 @@ async function request(farmer: string, label: string) {
 
 const owner = await user("Owner", "provider");
 const biz = await business(owner, "Clash Co");
+// Ploughing takes a tractor and a plough, and since 9 Dec 2026 the server checks that itself.
+const TRACTOR_SPECS = { power: "90", hitch: "Three-point category 2", lift: "2500" };
+const PLOUGH_SPECS = { powerNeeded: "70", hitch: "Three-point category 2" };
 const tractor = await addApproved(biz, owner, {
-  name: "Tractor A", kind: "machine", identifier: "REG-1", ownership: "owned", notes: "",
+  name: "Tractor A", kind: "tractor", identifier: "REG-1", ownership: "owned", notes: "", specs: TRACTOR_SPECS,
+});
+const plough = await addApproved(biz, owner, {
+  name: "Plough A", kind: "plough", identifier: "PLO-1", ownership: "owned", notes: "", specs: PLOUGH_SPECS,
 });
 // A quote now names an actual operator as well as actual machines, and holds both.
 const driver = await operator(biz, "Driver A");
@@ -81,7 +87,7 @@ const kit = (over: {
   // carrying a fixed one that happens to contradict the amount a case asked for.
   const rate = over.amountMinor / over.daysToComplete;
   if (!Number.isInteger(rate)) throw new Error(`${over.amountMinor} does not divide into ${over.daysToComplete} days`);
-  return { includes: "Tractor", note: "", dailyRateMinor: rate, assetIds: [tractor.id], operatorId: driver, ...over };
+  return { includes: "Tractor", note: "", dailyRateMinor: rate, assetIds: [tractor.id, plough.id], operatorId: driver, ...over };
 };
 
 console.log("\nDays to complete set the job window");
@@ -89,7 +95,7 @@ const f1 = await user("Farmer One");
 const r1 = await request(f1, "Farmer One");
 const q1 = await quotes.sendQuote(r1.id, biz, owner, kit({ amountMinor: 100000, startDate: inDays(10), daysToComplete: 5 }));
 if (!q1.ok) throw new Error(q1.reason);
-ok("the quote carries the machines it named", q1.quote.assetIds.length === 1);
+ok("the quote carries the machines it named", q1.quote.assetIds.length === 2);
 ok("five days from the start date ends four days later", quotes.endDateOf(q1.quote) === inDays(14));
 
 const a1 = await quotes.acceptQuote(q1.quote.id, f1);
@@ -131,11 +137,14 @@ console.log("\nThe operator is held too, and the whole set moves together");
 const f6 = await user("Farmer Six");
 const r6 = await request(f6, "Farmer Six");
 const spare = await addApproved(biz, owner, {
-  name: "Tractor B", kind: "machine", identifier: "REG-2", ownership: "owned", notes: "",
+  name: "Tractor B", kind: "tractor", identifier: "REG-2", ownership: "owned", notes: "", specs: TRACTOR_SPECS,
+});
+const sparePlough = await addApproved(biz, owner, {
+  name: "Plough B", kind: "plough", identifier: "PLO-2", ownership: "owned", notes: "", specs: PLOUGH_SPECS,
 });
 // A different machine, but the same driver, over days the first quote already holds.
 const q6 = await quotes.sendQuote(r6.id, biz, owner, kit({
-  amountMinor: 60000, startDate: inDays(11), daysToComplete: 2, assetIds: [spare.id],
+  amountMinor: 60000, startDate: inDays(11), daysToComplete: 2, assetIds: [spare.id, sparePlough.id],
 }));
 ok("one operator cannot be on two quotes at once", !q6.ok);
 ok("and the refusal names the operator", !q6.ok && q6.reason.includes("Driver A"));
@@ -153,7 +162,7 @@ const noKit = await quotes.sendQuote(r7.id, biz, owner, {
 ok("no equipment is refused", !noKit.ok && noKit.reason.includes("equipment"));
 const noDriver = await quotes.sendQuote(r7.id, biz, owner, {
   amountMinor: 50000, includes: "Tractor", startDate: inDays(30), note: "",
-  daysToComplete: 1, dailyRateMinor: 50000, assetIds: [tractor.id], operatorId: "",
+  daysToComplete: 1, dailyRateMinor: 50000, assetIds: [tractor.id, plough.id], operatorId: "",
 });
 ok("no operator is refused", !noDriver.ok && noDriver.reason.includes("operator"));
 
@@ -174,7 +183,8 @@ const rival = await providerFixture("Rival");
 const mine = await quotes.sendQuote(r9.id, biz, owner, kit({ amountMinor: 70000, startDate: inDays(60), daysToComplete: 2 }));
 const theirs = await quotes.sendQuote(r9.id, rival.biz, rival.owner, quoteInput(rival, inDays(60)));
 if (!mine.ok || !theirs.ok) throw new Error("two-provider fixture failed");
-ok("both providers hold their own resources", (await holds.forRequest(r9.id)).length === 4);
+// A tractor, a plough and a driver each.
+ok("both providers hold their own resources", (await holds.forRequest(r9.id)).length === 6);
 ok("the farmer accepts one", (await quotes.acceptQuote(mine.quote.id, f9)).ok);
 ok("the loser's holds are released", (await holds.forQuote(theirs.quote.id)).every((h) => h.status === "released"));
 ok("the winner's holds are converted, not released", (await holds.forQuote(mine.quote.id)).every((h) => h.status === "converted"));
@@ -232,14 +242,14 @@ const rp = await request(fp, "Farmer Priced");
 const consistent = await quotes.sendQuote(rp.id, biz, owner, {
   // Far out, so this case does not collide with the holds the earlier ones placed.
   includes: "Fuel", note: "", startDate: inDays(300), daysToComplete: 3,
-  dailyRateMinor: 20000, amountMinor: 60000, assetIds: [tractor.id], operatorId: driver,
+  dailyRateMinor: 20000, amountMinor: 60000, assetIds: [tractor.id, plough.id], operatorId: driver,
 });
 ok("three days at 200.00 is 600.00", consistent.ok);
 
 const rp2 = await request(await user("Farmer Priced Two"), "Farmer Priced Two");
 const inconsistent = await quotes.sendQuote(rp2.id, biz, owner, {
   includes: "Fuel", note: "", startDate: inDays(310), daysToComplete: 3,
-  dailyRateMinor: 20000, amountMinor: 99999, assetIds: [tractor.id], operatorId: driver,
+  dailyRateMinor: 20000, amountMinor: 99999, assetIds: [tractor.id, plough.id], operatorId: driver,
 });
 // The form never posts a total, but the form is not the only way in. A caller that supplies one
 // of its own is refused rather than quietly believed.
@@ -286,6 +296,68 @@ const jobNow = await jobs.jobForRequest(rr.id);
 ok("and the records agree with whichever won", wd
   ? rrNow.status === "cancelled" && !jobNow && (await holds.forRequest(rr.id)).length === 0
   : rrNow.status === "in_progress" && Boolean(jobNow));
+
+// Go-live T2/T4 and R-05/R-06, 9 Dec 2026: what a quote commits is checked by the server itself,
+// not only by the form, when it is sent and again when it is accepted.
+console.log("\nThe server refuses a quote whose kit, operator or lease cannot do the work");
+{
+  const pairing = await import("../src/lib/pairing");
+  const TRACTOR = { power: "90", hitch: "Three-point category 2", lift: "2500" };
+  const PLOUGH = { powerNeeded: "70", hitch: "Three-point category 2" };
+  const kOwner = await user("Kit Owner", "provider");
+  const kBiz = await business(kOwner, "Kit Co");
+  const kDriver = await operator(kBiz, "Kit Driver");
+  const kTractor = await addApproved(kBiz, kOwner, { name: "Kit Tractor", kind: "tractor", identifier: "KT-1", ownership: "owned", notes: "", specs: TRACTOR });
+  const kPlough = await addApproved(kBiz, kOwner, { name: "Kit Plough", kind: "plough", identifier: "KP-1", ownership: "owned", notes: "", specs: PLOUGH });
+  await pairing.savePairing(kBiz, kOwner, { machineId: kTractor.id, implementId: kPlough.id, service: "ploughing", verdict: "compatible", basis: "Measured" });
+  const kitQuote = (assetIds: string[], operatorId: string, start: number) => ({
+    includes: "Fuel", note: "", startDate: inDays(start), daysToComplete: 2, dailyRateMinor: 10000, amountMinor: 20000, assetIds, operatorId,
+  });
+
+  const rk1 = await request(await user("Kit Farmer One"), "Kit Farmer One");
+  const noPlough = await quotes.sendQuote(rk1.id, kBiz, kOwner, kitQuote([kTractor.id], kDriver, 500));
+  ok("a ploughing quote with a tractor and no plough is refused", !noPlough.ok);
+  ok("and says the plough is missing", !noPlough.ok && noPlough.reason.includes("plough"));
+  ok("it held nothing", (await holds.forRequest(rk1.id)).length === 0);
+
+  const strangerOwner = await user("Stranger Owner", "provider");
+  const strangerBiz = await business(strangerOwner, "Stranger Co");
+  const strangerDriver = await operator(strangerBiz, "Not Theirs");
+  const wrongOperator = await quotes.sendQuote(rk1.id, kBiz, kOwner, kitQuote([kTractor.id, kPlough.id], strangerDriver, 500));
+  ok("an operator from another business is refused", !wrongOperator.ok);
+  ok("so is one that does not exist", !(await quotes.sendQuote(rk1.id, kBiz, kOwner, kitQuote([kTractor.id, kPlough.id], "nobody", 500))).ok);
+  ok("the right tractor, plough and operator are accepted", (await quotes.sendQuote(rk1.id, kBiz, kOwner, kitQuote([kTractor.id, kPlough.id], kDriver, 500))).ok);
+
+  // A leased tractor whose lease ends before the work does.
+  const leased = await addApproved(kBiz, kOwner, {
+    name: "Leased Tractor", kind: "tractor", identifier: "KT-2", ownership: "leased", notes: "", specs: TRACTOR,
+    leaseFrom: inDays(0), leaseTo: inDays(510),
+  });
+  await pairing.savePairing(kBiz, kOwner, { machineId: leased.id, implementId: kPlough.id, service: "ploughing", verdict: "compatible", basis: "Measured" });
+  const rk2 = await request(await user("Kit Farmer Two"), "Kit Farmer Two");
+  const pastLease = await quotes.sendQuote(rk2.id, kBiz, kOwner, kitQuote([leased.id, kPlough.id], kDriver, 520));
+  ok("a leased machine cannot be quoted for days after its lease ends", !pastLease.ok);
+  ok("and the refusal names the lease end", !pastLease.ok && pastLease.reason.includes(inDays(510)));
+  const inLease = await quotes.sendQuote(rk2.id, kBiz, kOwner, kitQuote([leased.id, kPlough.id], kDriver, 505));
+  ok("inside the lease it can", inLease.ok);
+  if (!inLease.ok) throw new Error(inLease.reason);
+  // The lease is cut short after the quote went out; accepting must not turn it into a booking.
+  await db.run("UPDATE equipment SET lease_to=? WHERE id=?", inDays(505), leased.id);
+  const fk2 = (await requests.getById(rk2.id))!;
+  const lateAccept = await quotes.acceptQuote(inLease.quote.id, fk2.farmerId!);
+  ok("a quote whose lease no longer covers the work cannot be accepted", !lateAccept.ok);
+  ok("and no job is made", !(await jobs.jobForRequest(rk2.id)));
+
+  let threw = false;
+  try {
+    await equipment.addAsset(kBiz, kOwner, {
+      name: "Backwards Lease", kind: "tractor", identifier: "KT-3", ownership: "leased", notes: "", specs: TRACTOR,
+      leaseFrom: inDays(30), leaseTo: inDays(10),
+    });
+  } catch { threw = true; }
+  ok("a lease that ends before it starts cannot be stored", threw);
+  ok("and nothing was written", !(await db.get("SELECT 1 FROM equipment WHERE name='Backwards Lease'")));
+}
 
 console.log(`\n${n - fails.length}/${n} checks passed.`);
 if (fails.length) process.exit(1);
