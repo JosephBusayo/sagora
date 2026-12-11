@@ -176,6 +176,7 @@ test("a validation error keeps every chosen service ticked, and what is sent mat
   await page.getByLabel("District").selectOption("Bombali");
   await page.getByLabel("Chiefdom").selectOption("Biriwa");
   await page.getByLabel("Village/town").fill("Makonteh");
+  await page.getByLabel("Preferred start date").fill(new Date(Date.now() + 20 * 86400000).toISOString().slice(0, 10));
   await page.getByLabel("Your name").fill("Sahr Konteh");
   await page.getByLabel("Your phone number").fill("76 000 111");
   await page.getByRole("button", { name: "Continue" }).click();

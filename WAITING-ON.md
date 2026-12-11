@@ -1,7 +1,39 @@
 # Waiting on
 
 Everything the build needs from someone else. Stand-ins are in place so nothing is blocked;
-each one is a swap, not a rewrite. Updated 24 Nov 2026.
+each one is a swap, not a rewrite. Updated 11 Dec 2026.
+
+## 11 Dec 2026: questions from the go-live fixes (R-01 to R-07)
+
+The full record is in `docs/launch-gates-2026-12.md`. These need Karim:
+
+1. **Turn on "pairing must be confirmed" for launch?**
+   - With the setting off, a quote may use a tractor and an implement nobody has confirmed fit
+     together, while the Equipment page says "compatibility needs checking".
+   - With it on, the badge, the quote and acceptance all give the same answer (R-06).
+   - It is one switch for staff, but every launch provider must record their pairings first.
+2. **Open-ended leases.** A leased machine with no end date is still treated as on lease
+   indefinitely. Keep that, or require an end date?
+3. **Disruptions with no flow yet.** Who owns each, and should the product do more?
+   - **A change of acreage after acceptance.** No re-quote exists. The provider reports the actual
+     land, the farmer confirms or raises a concern, and the price stays as agreed.
+   - **A provider who misses the start date.** Nothing detects it today. A follow-up queue item for
+     "past its start date and not started" would be small.
+   - **"No replacement" after a breakdown.** This opens a case for Sagora staff, but the farmer is
+     not emailed automatically.
+4. **The provider's "Farmer has paid" figure after a deposit.**
+   - The deposit is half the price plus the whole fee: 120 on a 200 + 20 job.
+   - The provider's column splits the 120 in proportion (109.10 theirs) rather than fee-first
+     (100 theirs).
+   - The money that actually moves is right either way; only the displayed share differs.
+   - Which reading does he want?
+5. **Still open from before:**
+   - the fee rule in writing;
+   - the hold length;
+   - the cancellation and refund scale;
+   - escrow and custody;
+   - one small real payment;
+   - Monime Test access for a staging site.
 
 ## 24 Nov 2026: who may see one machine, and should packages stay all-or-nothing?
 

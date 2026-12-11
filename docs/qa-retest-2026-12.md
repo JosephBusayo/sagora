@@ -134,6 +134,22 @@ suggests 14:30, the farmer accepts it.
 
 ---
 
+## Karim's fresh QA of 9 December (R-01 to R-07)
+
+The full record, with tests and results for each item, is in `docs/launch-gates-2026-12.md`.
+
+| | Finding | Fixed | Karim retest |
+|---|---|---|---|
+| R-01 (P1) | Withdrawal left the quote open and the machine held | Yes, plus migration 043 for SG-1053 | Withdraw a request with a live quote. The quote shows Closed with no buttons. Quote the same machine for the same dates at once. |
+| R-02 | Unpaid booking looked confirmed to the provider | Yes | Accept without paying. The provider sees "Awaiting payment", with no dispatch and no "Report work done". |
+| R-03 | Quote headline showed the provider price as the total | Yes (Help and Terms on 10 Dec) | A Le200 quote reads Le220 at the top, with Le200 + Le20 below. |
+| R-04 | Services unticked after an error | Yes | Ploughing + Harvesting, skip land access, Continue. Both stay ticked. |
+| R-05 | Conflicts only at the final review | Server side only: a missing operator, implement or lease is refused on the server. The earlier on-screen warning is deferred, as agreed. | — |
+| R-06 | Harvester pairing wording against readiness | Enforcement unified; the wording is deferred, as agreed | Depends on the pairing setting (`WAITING-ON.md`, 11 Dec) |
+| R-07 | "Total agreed" included cancelled work | Yes: the card now equals the Work by service rows | Cancel an accepted booking. Total agreed drops by its price. |
+
+---
+
 ## Browser test results
 
 Full run on 8 December 2026: a fresh, migrated `data/test.db`, the production build, and stand-ins

@@ -354,7 +354,10 @@ test("a payout waits for the farmer's confirmation, not the provider's word", as
   await signIn(page, CLERK, "staff");
   await passStaffCheck(page, CLERK.email);
   await page.goto("/staff/payments?tab=releases");
-  await expect(page.getByRole("heading", { name: "Ready to pay out" })).toHaveCount(0);
+  // Scoped to this job: other specs leave their own confirmed jobs in the queue.
+  const readyA = page.locator("section.staff__item").filter({ hasText: "Ready to pay out" }).filter({ hasText: refA });
+  // The queue lists every confirmed job; only this one's row is acted on.
+  await expect(readyA).toHaveCount(0);
 
   // The farmer confirms.
   const f = await fresh(browser);
@@ -369,8 +372,8 @@ test("a payout waits for the farmer's confirmation, not the provider's word", as
     new Date(Date.now() - 25 * 3600_000).toISOString(), refA);
 
   await page.goto("/staff/payments?tab=releases");
-  await expect(page.getByRole("heading", { name: "Ready to pay out" })).toBeVisible();
-  await page.getByRole("button", { name: "Prepare the payout" }).click();
+  await expect(readyA).toBeVisible();
+  await readyA.getByRole("listitem").filter({ hasText: refA }).getByRole("button", { name: "Prepare the payout" }).click();
   await expect(page.getByText("A second person must approve it").first()).toBeVisible();
 
   const b = await fresh(browser);
@@ -415,7 +418,7 @@ test("changing where money goes withdraws an approval that has not been sent", a
 
   await page.goto("/staff/payments?tab=releases");
   const ready = page.locator("section.staff__item").filter({ hasText: "Ready to pay out" });
-  await ready.getByRole("button", { name: "Prepare the payout" }).click();
+  await ready.getByRole("listitem").filter({ hasText: refC }).getByRole("button", { name: "Prepare the payout" }).click();
   await expect(page.getByText("A second person must approve it").first()).toBeVisible();
 
   const boss = await fresh(browser);
