@@ -126,3 +126,63 @@ test.describe("on a phone", () => {
     await expect(workBox(page, "planting")).not.toBeChecked();
   });
 });
+
+// R-04 (Karim, 9 Dec 2026): after a step came back with an error, the service boxes showed empty
+// while the heading still named the services and the form still sent them.
+test("a validation error keeps every chosen service ticked, and what is sent matches", async ({ page }) => {
+  await page.goto("/request");
+  await openForm(page);
+  await pickWork(page, "ploughing", "harvesting");
+  await page.getByLabel("Land size").fill("2");
+  await page.getByLabel("Crop", { exact: true }).fill("Rice");
+  await page.getByLabel("Additional notes").fill("Low end of the field is wet");
+  // Land access and clearance left out on purpose.
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.locator(".field__error").first()).toBeVisible();
+
+  await expect(workBox(page, "ploughing")).toBeChecked();
+  await expect(workBox(page, "harvesting")).toBeChecked();
+  await expect(page.getByRole("heading", { name: "Ploughing, then harvesting service" })).toBeVisible();
+  await expect(page.getByLabel("Land size")).toHaveValue("2");
+  await expect(page.getByLabel("Crop", { exact: true })).toHaveValue("Rice");
+
+  // A second error in a row changes nothing.
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.locator(".field__error").first()).toBeVisible();
+  await expect(workBox(page, "ploughing")).toBeChecked();
+  await expect(workBox(page, "harvesting")).toBeChecked();
+
+  // Unticking one after an error is honoured everywhere: the heading and what is sent.
+  await workBox(page, "ploughing").uncheck();
+  await expect(page.getByRole("heading", { name: "Harvesting service" })).toBeVisible();
+  await workBox(page, "ploughing").check();
+
+  await page.getByLabel("Easy access").check();
+  await page.getByLabel("Cleared").check();
+  const ready = page.getByLabel("Ready now");
+  if (await ready.count()) await ready.check();
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByLabel("District")).toBeVisible();
+  // Step two carries exactly the two ticked services, in field order.
+  expect(await page.locator('input[type="hidden"][name="services"]').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value)))
+    .toEqual(["ploughing", "harvesting"]);
+
+  // An error on step two keeps them as well.
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.locator(".field__error").first()).toBeVisible();
+  expect(await page.locator('input[type="hidden"][name="services"]').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value)))
+    .toEqual(["ploughing", "harvesting"]);
+
+  await page.getByLabel("District").selectOption("Bombali");
+  await page.getByLabel("Chiefdom").selectOption("Biriwa");
+  await page.getByLabel("Village/town").fill("Makonteh");
+  await page.getByLabel("Your name").fill("Sahr Konteh");
+  await page.getByLabel("Your phone number").fill("76 000 111");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Check your request" })).toBeVisible();
+
+  // "Edit details" goes back to the first step with both still ticked.
+  await page.getByRole("button", { name: "Edit details" }).click();
+  await expect(workBox(page, "ploughing")).toBeChecked();
+  await expect(workBox(page, "harvesting")).toBeChecked();
+});

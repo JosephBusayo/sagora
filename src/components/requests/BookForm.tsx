@@ -152,8 +152,29 @@ function ServicePicker({ options, value, onChange, error }: {
   const toggle = (id: string) =>
     onChange((cur) => inFieldOrder(cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
 
+  // R-04 (Karim, 9 Dec 2026): when a step comes back with an error, React resets the form, and a
+  // native reset unticks every box on the page while the list held here still has them. The
+  // heading and the hidden fields went on naming services that looked unticked. After a reset,
+  // the boxes are put back to match the list, so what is ticked, what the heading says and what is
+  // sent are always the same thing.
+  const box = useRef<HTMLFieldSetElement>(null);
+  useEffect(() => {
+    const form = box.current?.form;
+    if (!form) return;
+    const match = () => {
+      for (const input of box.current?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]') ?? []) {
+        input.checked = value.includes(input.value);
+      }
+    };
+    // The reset event fires before the form is cleared, so the boxes are put back just after it.
+    const again = () => setTimeout(match, 0);
+    form.addEventListener("reset", again);
+    match();
+    return () => form.removeEventListener("reset", again);
+  }, [value]);
+
   return (
-    <fieldset className={`chips${error ? " field--invalid" : ""}`}>
+    <fieldset ref={box} className={`chips${error ? " field--invalid" : ""}`}>
       <legend className="field__label">What work do you need?</legend>
       <p className="field__helper">Choose one, or several to be done one after another on the same land.</p>
       <div className="chips__row">
