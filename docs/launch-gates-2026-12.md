@@ -27,7 +27,7 @@ The fixes and local checks for Karim's go-live checklist and fresh QA handover o
 | | What changed | Test | Result |
 |---|---|---|---|
 | **Missing operator or implement** | `sendQuote` refuses on its own: the operator must be active on the team, and the machines must do every stage (plough, drill or combine as the catalogue says). `acceptQuote` asks again. Borrowed machines count. | `check-quotes`: "The server refuses a quote whose kit, operator or lease cannot do the work" | **Passed** |
-| **Leases** | A leased machine cannot be quoted, or its quote accepted, for days outside the lease. Reversed dates are refused by the library and stopped on the form step where they are typed. Open-ended leases are unchanged (question for Karim). | Same section: lease end at send, lease cut short before acceptance, reversed dates never stored | **Passed** |
+| **Leases** | A leased machine cannot be quoted, or its quote accepted, for days outside the lease. Reversed dates are refused by the library and stopped on the form step where they are typed. From 11 Dec (Joseph) a lease must have an end date; an older lease saved without one makes the machine unavailable until the date is added. | Same section: lease end at send, lease cut short before acceptance, reversed dates never stored | **Passed** |
 | **Reports "Total agreed" (R-07)** | Leaves out cancelled work by the same rule as the Work by service rows, so the card equals the rows. No new wording was needed. | `check-money`: "Total agreed leaves out cancelled work…" | **Passed.** Failed before the fix. |
 | **Readiness (R-06, enforcement)** | Quote validation and acceptance use the same kit rule (`quoteKitProblem`). The badge differs from quoting only while `pairing_enforced` is off: the badge asks for a confirmed pairing, the quote does not. Switching it on makes all three agree (question 1 for Karim). The harvester pairing wording is deferred, as agreed. | `check-pairing` 44/44, `check-quotes` | **Passed**, with the setting question open |
 
@@ -66,11 +66,11 @@ own kit: tractor and plough, tractor and drill, or combine. The steps are:
 | Disruption | What happens | Who owns it | Farmer told? |
 |---|---|---|---|
 | Flooding or a delayed harvest | The provider uses Change plan. The holds move atomically, and a failed change keeps the old dates (A08). | Provider | **Yes, from this release.** A date change now emails the farmer (`jobs.spec` checks it). It did not before. |
-| Breakdown | A blocking fault flags the booking without cancelling it (A13). The provider swaps the machine (farmer emailed), moves the dates (emailed), or records "no replacement", which opens a case for Sagora staff. Refunds go through the two-person refund. | Provider, then Sagora operations | Swap or new dates: yes. "No replacement": **no automatic email** (gap). |
-| Change of acreage | No re-quote after acceptance. The provider reports the land actually worked, and the farmer confirms or raises a concern, which becomes a dispute for staff. | Sagora operations | Through the confirm step only. **No fresh agreement or capacity check** (gap). |
-| Provider misses the date | Nothing detects it. | — | **No** (gap). |
+| Breakdown | A blocking fault flags the booking (A13). The provider swaps the machine or moves the dates (the farmer is emailed either way), or records "no replacement". That opens a case for Sagora staff **and, from 11 Dec, emails the farmer** and shows on their request page. Sagora agrees a new date, or a refund. | Provider, then Sagora operations | **Yes** |
+| Change of acreage (11 Dec, Joseph's rule) | **Before payment:** the farmer changes the land size on their request. Open quotes close and free their machines; an accepted but unpaid booking is undone. The providers who quoted are emailed to send a new quote, and staff are emailed, with a "New quote needed" queue. **After payment:** the farmer is told to contact Sagora. | Provider to re-quote; Sagora watches | Yes (their own change) |
+| Provider misses the date (11 Dec, Joseph's rule) | On the start day, the daily run emails the farmer, who also sees it in the app: "Has the provider started?" They tap Yes. Paid work due with no start from the provider and no Yes appears in a "Work due, not started" staff queue. A coordinator rings the farmer and can record "The farmer says they have started". | Sagora operations | **Yes** |
 
-The gaps are recorded for Karim in `WAITING-ON.md` (11 Dec). No new features were built for them.
+The remaining questions are recorded for Karim in `WAITING-ON.md`. Migration 044 adds the start confirmation and the re-quote marker.
 
 ---
 
@@ -109,7 +109,7 @@ came first. The restricted smoke check on live waits for the push, and is Joseph
 | Postgres lock, one machine and two quotes | Blocked | Joseph runs the release-runbook check on a Neon test branch |
 | Monime Test mode end to end; failed or cancelled checkout | Blocked | Karim's Monime test access and a staging site |
 | Karim's decisions: the fee in writing, hold length, refund scale, escrow, one real payment | Waiting | Karim |
-| Pairing enforcement for launch; open-ended leases; disruption owners; deposit display | Waiting | Karim (`WAITING-ON.md`, 11 Dec) |
+| Pairing enforcement for launch; a land-size change after payment; deposit display | Waiting | Karim (`WAITING-ON.md`, 11 Dec) |
 | Launch-day setup: scope and cap, named people, daily reconciliation, backup restore and rollback rehearsal, QA accounts kept apart | Not started | Joseph and Karim |
 
 ## 5. Migration to run before pushing
@@ -130,4 +130,9 @@ nothing. Joseph runs it on Neon before this deploys.
 | Provider quote form | Label "Your price" (was "Total price"); helper "… The farmer pays Le X, with Sagora's 10% fee added." |
 | Quote refusals (server) | "The operator for this work is not an active member of the team. Choose another operator."; "{machine} is leased only until {date}, before this work ends. Choose another machine, or other dates."; "The equipment or operator on this quote can no longer do the work. Ask the provider for a new quote."; "Only a business approved by Sagora can send quotes."; "This request needs a service your coverage does not include." |
 | Equipment form step | "The lease cannot end before it starts" (the server's existing wording) |
+| Farmer request page, start day | "Your work is due to start today. Has the provider started on your farm?" / button "Yes, they have started" / "If they have not come, Sagora will call you." / "You confirmed the provider has started." |
+| Farmer request page, breakdown | "A machine for this work has broken down and the provider has no replacement yet. Sagora will contact you to agree a new date, or a refund if you would rather not wait." |
+| Farmer request details | "Change the land size" form, button "Change land size", and the confirmation "The land size is changed. The providers who had quoted have been asked for a new quote, and Sagora has been told." |
+| Staff follow-ups | Queues "Work due, not started" and "New quote needed"; button "The farmer says they have started" |
+| Emails | "Has {business} started work on {ref}?"; "A machine for {ref} has broken down"; "The land size changed on {ref}. Send a new quote"; to staff: "{ref}: land size changed, new quote needed" |
 | Email to the farmer | Subject "The dates have changed on {ref}"; "{business} has moved the work on {ref} to {start} to {end}. Your price and terms have not changed." |

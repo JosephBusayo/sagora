@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import { requireWorkspace } from "@/lib/guard";
-import { createPrivateJob, getJob, markMobilised, reconfirmCapacity, reportNoReplacement, reportWork, saveReadiness, scheduleJob, startWork } from "@/lib/jobs";
+import { createPrivateJob, getJob, markMobilised, reconfirmCapacity, reportNoReplacement, reportWork, tellFarmerNoReplacement, saveReadiness, scheduleJob, startWork } from "@/lib/jobs";
 import { getAsset } from "@/lib/equipment";
 import { audit, DISTRICTS, SERVICES } from "@/lib/business";
 import { notify } from "@/lib/outbox";
@@ -174,8 +174,10 @@ export async function reportWorkAction(_prev: FormState, fd: FormData): Promise<
 export async function noReplacementAction(fd: FormData) {
   const { user, business, permission } = await requireWorkspace();
   if (permission === "view_jobs") return;
-  await reportNoReplacement(business.id, user.id, str(fd, "jobId"));
-  await flash("Sagora has been told. Staff will follow up.");
+  const jobId = str(fd, "jobId");
+  // The farmer hears it from Sagora too, with what happens next (Joseph, 11 Dec 2026).
+  if (await reportNoReplacement(business.id, user.id, jobId)) await tellFarmerNoReplacement(jobId);
+  await flash("Sagora and the farmer have been told. Staff will follow up.");
   revalidatePath("/provider/jobs");
 }
 

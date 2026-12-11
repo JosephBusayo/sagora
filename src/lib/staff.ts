@@ -16,6 +16,14 @@ export type StaffInvite = { id: string; email: string; name: string; role: Staff
 const INVITE_DAYS = 7;
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
 
+/** Every staff member is told of something they need to act on. There are few of them. */
+export async function notifyStaff(kind: string, dedupeKey: string, subject: string, text: string): Promise<void> {
+  const { notify } = await import("./outbox");
+  for (const s of await listStaff()) {
+    if (s.email) await notify({ kind, dedupeKey: `${dedupeKey}:${s.id}`, to: s.email, subject, text });
+  }
+}
+
 export async function listStaff(): Promise<StaffMember[]> {
   const rows = await db.all(`SELECT id, name, email, role, "financeAccess" FROM "user" WHERE role IN ('staff','admin') ORDER BY name ASC`) as
     (Omit<StaffMember, "financeAccess"> & { financeAccess: boolean | number | null })[];

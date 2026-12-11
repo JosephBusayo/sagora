@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 
 /** The request this browser was let into, by sending it or by its tracking code. */
 export default async function Page({ searchParams }: {
-  searchParams: Promise<{ accepted?: string; error?: string; confirmed?: string; concern?: string; payment?: string; saved?: string }>;
+  searchParams: Promise<{ accepted?: string; error?: string; confirmed?: string; concern?: string; payment?: string; started?: string; land?: string; saved?: string }>;
 }) {
   const request = await guestRequest();
   if (!request) redirect("/request/find");

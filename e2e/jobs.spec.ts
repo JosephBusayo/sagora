@@ -426,3 +426,44 @@ test("a private job blocks machines, stays private, and the schedule shows it", 
   await page.goto("/provider/jobs/schedule");
   await expect(page.getByRole("heading", { name: "Schedule" })).toBeVisible();
 });
+
+// Joseph, 11 Dec 2026: on the start day the farmer says whether the provider has started.
+test("on the start day the farmer confirms the provider has started", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const ref = await agreedJob(browser, "2", "Startday Village", 50);
+  await confirmBooking(ref);
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Freetown" });
+  await testRun("UPDATE job SET start_date=?, end_date=? WHERE request_id=(SELECT id FROM service_request WHERE reference=?)", today, today, ref);
+
+  const f = await fresh(browser);
+  await signInFarmer(f.page);
+  await f.page.goto("/farmer/requests");
+  await f.page.getByRole("link", { name: ref }).click();
+  await expect(f.page.getByText("Has the provider started on your farm?")).toBeVisible();
+  await f.page.getByRole("button", { name: "Yes, they have started" }).click();
+  await expect(f.page.getByText("You have confirmed the provider has started").first()).toBeVisible();
+  await expect(f.page.getByRole("button", { name: "Yes, they have started" })).toHaveCount(0);
+  await f.ctx.close();
+});
+
+// Joseph, 11 Dec 2026: a new land size before payment undoes the acceptance and asks for a new quote.
+test("changing the land size before paying asks the provider for a new quote", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const ref = await agreedJob(browser, "3", "Landsize Village", 55);
+  const f = await fresh(browser);
+  await signInFarmer(f.page);
+  await f.page.goto("/farmer/requests");
+  await f.page.getByRole("link", { name: ref }).click();
+  await f.page.getByText("Request details").click();
+  await f.page.getByLabel("Change the land size").fill("5");
+  await f.page.getByRole("button", { name: "Change land size" }).click();
+  await f.page.getByRole("dialog").getByRole("button", { name: "Change land size" }).click();
+  await expect(f.page.getByText("The land size is changed.")).toBeVisible();
+  await f.ctx.close();
+
+  const row = await testGet(`SELECT r.status, r.acres, (SELECT COUNT(*) FROM agreement a WHERE a.request_id=r.id) AS agreed
+     FROM service_request r WHERE r.reference=?`, ref) as { status: string; acres: number; agreed: number };
+  expect(row).toMatchObject({ status: "awaiting_quotes", acres: 5 });
+  expect(Number(row.agreed)).toBe(0);
+  expect(mailsTo(PROV.email).some((m) => m.subject.includes(`The land size changed on ${ref}`))).toBe(true);
+});

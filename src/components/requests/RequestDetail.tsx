@@ -11,17 +11,17 @@ import { districtLabel } from "@/lib/business";
 import { formatAmount } from "@/lib/money";
 import { STATUS_LABEL, serviceLabel, type ServiceRequest } from "@/lib/requests";
 import { describeOperations, operationsFor, planFor } from "@/lib/operations";
-import { RESPONSE_HOURS, agreementFor, endDateOf, expiresAt, isExpired, listForRequest, paymentOverdue } from "@/lib/quotes";
+import { RESPONSE_HOURS, agreementFor, landChangeBlocker, endDateOf, expiresAt, isExpired, listForRequest, paymentOverdue } from "@/lib/quotes";
 import { serviceFeeOn } from "@/lib/fee";
 import { db } from "@/lib/db";
 import { acceptQuoteAction, declineQuoteAction } from "@/app/(platform)/farmer/requests/accept-actions";
 import { cancelBookingAction, cancelRequest } from "@/app/(platform)/farmer/book/actions";
-import { confirmDeliveryAction, raiseConcernAction } from "@/app/(platform)/farmer/requests/job-actions";
-import { JOB_STATUS_LABEL, jobForRequest, type JobStatus } from "@/lib/jobs";
+import { changeLandSizeAction, confirmDeliveryAction, confirmStartedAction, raiseConcernAction } from "@/app/(platform)/farmer/requests/job-actions";
+import { JOB_STATUS_LABEL, jobForRequest, localDay, type JobStatus } from "@/lib/jobs";
 import { bookingFor, depositOutstanding, methodLabel, paymentsFor } from "@/lib/payments";
 import { CANCELLABLE_JOB, cancellationTerms, releasesFor } from "@/lib/settlement";
 import { Icon } from "@/components/app/Icon";
-import { landSize } from "@/lib/land-size";
+import { LAND_UNITS, landSize } from "@/lib/land-size";
 import { monimeTestMode } from "@/lib/monime";
 import { payOnlineAction } from "@/app/(platform)/farmer/requests/pay-actions";
 import { ZONE } from "@/lib/zone";
@@ -123,7 +123,7 @@ export type RequestLinks = {
   invoice?: string;
 };
 
-export type RequestFlags = { accepted?: string; error?: string; confirmed?: string; concern?: string; payment?: string };
+export type RequestFlags = { accepted?: string; error?: string; confirmed?: string; concern?: string; payment?: string; started?: string; land?: string };
 
 /**
  * One request as its farmer sees it: details, payment, the work and the quotes. The same for a
@@ -149,7 +149,7 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
   online: boolean;
   noQuotes?: string;
 }) {
-  const { accepted, error, confirmed, concern, payment } = flags;
+  const { accepted, error, confirmed, concern, payment, started, land: landChanged } = flags;
   const id = request.id;
   const quotes = await listForRequest(id);
   // Every stage the farmer asked for, in the order the work happens. This screen is where a
@@ -194,6 +194,13 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
   // Booked but not started: the farmer can still cancel, and gets back what they paid less the fee.
   const bookingCancellable = request.status === "in_progress" && (!job || (CANCELLABLE_JOB as readonly string[]).includes(job.status));
   const cancelTerms = bookingCancellable ? await cancellationTerms(id) : null;
+  // Joseph, 11 Dec 2026. The start day: once the work is paid and due, the farmer says whether the
+  // provider has started. A breakdown with no replacement: the farmer is told what happens next.
+  const askStarted = Boolean(job && booking && !cancelled && job.startDate && job.startDate <= localDay()
+    && ["scheduled", "in_progress"].includes(job.status) && !job.startConfirmedAt);
+  const noReplacement = Boolean(await db.get("SELECT 1 FROM exception_case WHERE request_id=? AND kind='no_replacement' AND status='open'", id));
+  // A new land size before payment reopens pricing; once quotes exist the plain edit is closed.
+  const landChangeable = (request.status === "quotes_sent" || Boolean(agreement)) && !(await landChangeBlocker(id));
 
   // The one thing the farmer should do now, worked out from the records, in the order it matters.
   const directName = request.directTo ? await businessName(request.directTo) : null;
@@ -417,6 +424,12 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
         Thank you. You have confirmed the work. Payment and settlement are arranged separately.
       </p>
     ) : null}
+    {started ? <p className="notice notice--success" role="status">Thank you. You have confirmed the provider has started.</p> : null}
+    {landChanged ? (
+      <p className="notice notice--success" role="status">
+        The land size is changed. The providers who had quoted have been asked for a new quote, and Sagora has been told.
+      </p>
+    ) : null}
     {concern ? (
       <p className="notice notice--error" role="status">
         Your concern has been recorded and the provider has been told. Sagora will follow up.
@@ -459,6 +472,24 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
           </>
         ) : null}
 
+        {askStarted ? (
+          <div className="notice" role="status">
+            <p>Your work is due to start {job.startDate === localDay() ? "today" : `from ${fmt(job.startDate!)}`}. Has the provider started on your farm?</p>
+            <form action={confirmStartedAction}>
+              <input type="hidden" name="requestId" value={request.id} />
+              <PendingButton className="button button--inline">Yes, they have started</PendingButton>
+            </form>
+            <p className="field__helper">If they have not come, Sagora will call you.</p>
+          </div>
+        ) : null}
+        {job.startConfirmedAt && ["scheduled", "in_progress"].includes(job.status)
+          ? <p className="field__helper">You confirmed the provider has started.</p> : null}
+        {noReplacement && !cancelled ? (
+          <p className="notice notice--error" role="status">
+            A machine for this work has broken down and the provider has no replacement yet. Sagora will contact you
+            to agree a new date, or a refund if you would rather not wait.
+          </p>
+        ) : null}
         {job.status === "completed" ? <p className="field__helper">You confirmed {landSize(job.reportedAcres)}.</p> : null}
         {job.status === "disputed" ? <p className="field__helper">Your concern: {job.concern}</p> : null}
       </section>
@@ -636,6 +667,27 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
         <Detail label="Land clearance" value={landLabel(LAND_CLEARANCE, request.landClearance)} />
         {extraDetails(request).map((x) => <Detail key={x.label} label={x.label} value={x.value} />)}
       </dl>
+      {landChangeable ? (
+        <form action={changeLandSizeAction} className="form-soft" style={{ maxWidth: "none" }}>
+          <input type="hidden" name="requestId" value={request.id} />
+          <div className="field">
+            <label className="field__label" htmlFor="land-size">Change the land size</label>
+            <div className="field__box">
+              <input id="land-size" name="acres" type="number" min="0.1" step="0.01" inputMode="decimal" className="field__input" required />
+              <select name="unit" aria-label="Unit" className="field__input" defaultValue="acres" style={{ maxWidth: "8rem" }}>
+                {LAND_UNITS.map((u) => <option key={u.id} value={u.id}>{u.label}</option>)}
+              </select>
+            </div>
+            <p className="field__helper">
+              {agreement
+                ? "Your accepted quote will be undone and the provider asked for a new one. You have not paid, so nothing is lost."
+                : "The quotes you have will close and the providers will be asked for new ones."}
+            </p>
+          </div>
+          <PendingButton confirm="Change the land size?" confirmBody="Providers will need to send a new quote." confirmAction="Change land size"
+            className="button button--soft button--inline">Change land size</PendingButton>
+        </form>
+      ) : null}
     </details>
 
     <div className="req-hub__manage">

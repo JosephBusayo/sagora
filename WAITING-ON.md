@@ -12,15 +12,15 @@ The full record is in `docs/launch-gates-2026-12.md`. These need Karim:
      together, while the Equipment page says "compatibility needs checking".
    - With it on, the badge, the quote and acceptance all give the same answer (R-06).
    - It is one switch for staff, but every launch provider must record their pairings first.
-2. **Open-ended leases.** A leased machine with no end date is still treated as on lease
-   indefinitely. Keep that, or require an end date?
-3. **Disruptions with no flow yet.** Who owns each, and should the product do more?
-   - **A change of acreage after acceptance.** No re-quote exists. The provider reports the actual
-     land, the farmer confirms or raises a concern, and the price stays as agreed.
-   - **A provider who misses the start date.** Nothing detects it today. A follow-up queue item for
-     "past its start date and not started" would be small.
-   - **"No replacement" after a breakdown.** This opens a case for Sagora staff, but the farmer is
-     not emailed automatically.
+2. ~~**Open-ended leases.**~~ **Decided by Joseph, 11 Dec:** a lease must have an end date. Older leases
+   saved without one cannot be used until the date is added.
+3. ~~**Disruptions with no flow yet.**~~ **Decided by Joseph, built 11 Dec:**
+   - a missed start date: the farmer is asked on the day, and staff see a queue;
+   - a change of land size before payment: a new quote, and staff are told;
+   - no replacement after a breakdown: the farmer is told, and Sagora agrees a new date or a refund.
+
+   Still Karim's call: what happens to a land-size change **after** payment, which goes to staff
+   by hand today.
 4. **The provider's "Farmer has paid" figure after a deposit.**
    - The deposit is half the price plus the whole fee: 120 on a 200 + 20 job.
    - The provider's column splits the 120 in proportion (109.10 theirs) rather than fee-first

@@ -6,7 +6,7 @@ import { StaffShell } from "@/components/staff/StaffShell";
 import { THRESHOLDS, queues, thresholds } from "@/lib/follow-ups";
 import { requireStaff } from "@/lib/session";
 import { listStaff } from "@/lib/staff";
-import { saveFollowUpAction, saveThresholdsAction } from "../follow-up-actions";
+import { markStartedAction, saveFollowUpAction, saveThresholdsAction } from "../follow-up-actions";
 import { ZONE } from "@/lib/zone";
 
 export const metadata: Metadata = { title: "Follow-ups" };
@@ -68,6 +68,12 @@ export default async function Page() {
                       {i.followUp.dueOn ? ` · Due ${i.followUp.dueOn}` : ""}
                       {i.followUp.note ? ` · ${i.followUp.note}` : ""}
                     </p>
+                  ) : null}
+                  {i.startRequestId ? (
+                    <form action={markStartedAction}>
+                      <input type="hidden" name="requestId" value={i.startRequestId} />
+                      <PendingButton className="button button--soft button--inline">The farmer says they have started</PendingButton>
+                    </form>
                   ) : null}
                   <details>
                     <summary>{i.followUp ? "Update follow-up" : "Add follow-up"}</summary>

@@ -74,6 +74,8 @@ export type QueueItem = {
   since: string; overdue: boolean; followUp: FollowUp | null;
   /** Who to contact about this, farmer first. May be empty where there is nobody to ring. */
   parties: Party[];
+  /** A job a coordinator can mark as started for the farmer, after ringing them. */
+  startRequestId?: string;
 };
 
 export type Queue = { id: string; title: string; body: string; items: QueueItem[] };
@@ -127,7 +129,7 @@ export async function queues(): Promise<Queue[]> {
     ...(businessId ? [providerOf.get(businessId)].filter((p): p is Party => Boolean(p)) : []),
   ];
 
-  const item = (i: Omit<QueueItem, "followUp" | "overdue" | "parties"> & { overdue?: boolean; parties?: Party[] }): QueueItem => {
+  const item = (i: Omit<QueueItem, "followUp" | "overdue" | "parties"> & { overdue?: boolean; parties?: Party[]; startRequestId?: string }): QueueItem => {
     const f = fu.get(i.key) ?? null;
     // A follow-up whose due date has passed is overdue whatever the threshold says.
     const late = Boolean(f?.dueOn && f.dueOn < isoDay());
@@ -178,6 +180,20 @@ export async function queues(): Promise<Queue[]> {
   const disputed = await db.all(`SELECT j.id, j.concern, j.updated_at, j.business_id, r.id AS request_id, r.reference, r.assisted_by FROM job j
        JOIN service_request r ON r.id = j.request_id WHERE j.status='disputed' ORDER BY j.updated_at ASC`) as
     { id: string; concern: string; updated_at: string; business_id: string; request_id: string; reference: string; assisted_by: string | null }[];
+
+  // Joseph, 11 Dec 2026: paid work due today or earlier that the provider has not started and the
+  // farmer has not said has started. A coordinator rings, and records the answer if it has.
+  const notStarted = await db.all(`SELECT j.id, j.start_date, j.updated_at, j.business_id, r.id AS request_id, r.reference, r.assisted_by,
+         b.name AS business FROM job j JOIN service_request r ON r.id = j.request_id JOIN provider_business b ON b.id = j.business_id
+       WHERE j.status='scheduled' AND j.start_confirmed_at='' AND j.start_date IS NOT NULL AND j.start_date <= ?
+         AND r.private_to IS NULL AND r.status <> 'cancelled'
+         AND EXISTS (SELECT 1 FROM booking bk WHERE bk.request_id = j.request_id) ORDER BY j.start_date ASC`, isoDay()) as
+    { id: string; start_date: string; updated_at: string; business_id: string; request_id: string; reference: string; assisted_by: string | null; business: string }[];
+
+  // A land size changed before payment, waiting for the new quote it triggered.
+  const requote = await db.all(`SELECT id, reference, requote_at, requote_reason, assisted_by FROM service_request
+       WHERE requote_at <> '' AND status='awaiting_quotes' ORDER BY requote_at ASC`) as
+    { id: string; reference: string; requote_at: string; requote_reason: string; assisted_by: string | null }[];
 
   // UC03: an approved provider asking to work somewhere new waits for the same review.
   const areas = await (await import("./coverage")).pendingChanges();
@@ -239,6 +255,25 @@ export async function queues(): Promise<Queue[]> {
         detail: `Expires ${new Date(Date.parse(q.created_at) + RESPONSE_HOURS * 3600_000).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: ZONE })}`,
         href: requestHref({ id: q.request_id, assisted_by: q.assisted_by }), since: q.created_at, overdue: true,
         parties: both(q.request_id, q.business_id),
+      })),
+    },
+    {
+      id: "notstarted", title: "Work due, not started",
+      body: "Paid work due to start that the provider has not started and the farmer has not confirmed. Ring the farmer.",
+      items: notStarted.map((j) => item({
+        key: `notstarted:${j.id}:${j.start_date}`, reference: j.reference, title: j.business,
+        detail: `Due to start ${j.start_date}. Not started by the provider, not confirmed by the farmer.`,
+        href: requestHref({ id: j.request_id, assisted_by: j.assisted_by }), since: j.start_date, overdue: true,
+        parties: both(j.request_id, j.business_id), startRequestId: j.request_id,
+      })),
+    },
+    {
+      id: "requote", title: "New quote needed",
+      body: "The farmer changed the land size before paying, so the providers were asked to quote again.",
+      items: requote.map((r) => item({
+        key: `requote:${r.id}:${r.requote_at}`, reference: r.reference, title: "Land size changed", detail: r.requote_reason,
+        href: requestHref(r), since: r.requote_at, overdue: r.requote_at < daysAgo(1),
+        parties: both(r.id, null),
       })),
     },
     {

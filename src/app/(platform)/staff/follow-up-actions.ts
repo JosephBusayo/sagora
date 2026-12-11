@@ -6,6 +6,7 @@ import { THRESHOLDS, saveFollowUp, setSetting } from "@/lib/follow-ups";
 import { TEST_EMAILS_KEY } from "@/lib/sagora-report";
 import { requireStaff } from "@/lib/session";
 import { listStaff } from "@/lib/staff";
+import { confirmStarted } from "@/lib/jobs";
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? "").trim();
 
@@ -47,4 +48,12 @@ export async function saveTestEmailsAction(fd: FormData) {
   await setSetting(staff.id, TEST_EMAILS_KEY, [...new Set(emails)].join(","));
   await flash("Saved.");
   revalidatePath("/staff/report");
+}
+
+/** The farmer said on the phone that the provider has started: a coordinator records it for them. */
+export async function markStartedAction(fd: FormData) {
+  const staff = await requireStaff();
+  const result = await confirmStarted(staff.id, str(fd, "requestId"), staff.id);
+  await flash(result.ok ? "Recorded: the provider has started." : result.reason);
+  revalidatePath("/staff/follow-ups");
 }

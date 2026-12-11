@@ -429,6 +429,8 @@ export async function sendQuote(requestId: string, businessId: string, actorId: 
 
     // Once anyone has quoted, the farmer's request says so.
     await t.run("UPDATE service_request SET status='quotes_sent', updated_at=? WHERE id=? AND status='awaiting_quotes'", now, requestId);
+    // A new price answers a change of land size (Joseph, 11 Dec 2026).
+    await t.run("UPDATE service_request SET requote_at='', requote_reason='' WHERE id=? AND requote_at <> ''", requestId);
     return { ok: true };
   }).catch((err: unknown) => {
     if (err instanceof HoldConflict) return { ok: false as const, reason: err.message };
@@ -589,6 +591,8 @@ export async function acceptQuote(quoteId: string, farmerId: string, onBehalf = 
       await t.run("INSERT INTO job (id, request_id, business_id, created_at, updated_at) VALUES (?,?,?,?,?)",
         jobId, quote.requestId, quote.businessId, now, now);
     }
+    // A job kept from an acceptance undone by a change of land size belongs to whoever is accepted now.
+    else await t.run("UPDATE job SET business_id=? WHERE id=? AND business_id<>?", quote.businessId, jobId, quote.businessId);
     // Everything the quote held becomes the job's own commitment: the dates, the machines and the
     // named operator. Nothing is chosen again here, which is the point — "do not create a second
     // reservation".
@@ -615,6 +619,71 @@ export async function acceptQuote(quoteId: string, farmerId: string, onBehalf = 
   // still needs the job row to exist before anyone can schedule it.
   await ensureJobForAgreement(quote.requestId, quote.businessId);
   return { ok: true };
+}
+
+/* ------------------------------------------------- a change of land size */
+
+// Joseph, 11 Dec 2026: a farmer who changes the land size before paying triggers a new quote, and
+// Sagora is told. Before a quote is accepted, every open quote closes and those providers are asked
+// to price it again. After acceptance but before any money, the acceptance is undone and the
+// accepted provider is asked for a revised quote. Once anything is paid, a change goes to staff.
+
+export type LandChange =
+  | { ok: true; before: number; after: number; reference: string; providers: string[] }
+  | { ok: false; reason: string };
+
+/** Whether this request's land size can still be changed by the farmer, and why not. */
+export async function landChangeBlocker(requestId: string): Promise<string | null> {
+  const request = await getRequest(requestId);
+  if (!request || request.status === "cancelled" || request.status === "completed") return "This request is closed.";
+  const paid = await db.get("SELECT COALESCE(SUM(amount_minor),0) AS n FROM payment WHERE request_id=?", requestId) as { n: number };
+  if (Number(paid.n) > 0) return "You have already paid, so Sagora has to change this for you. Contact Sagora.";
+  const pending = await db.get("SELECT 1 FROM monime_checkout WHERE request_id=? AND status='pending'", requestId);
+  if (pending) return "A payment is in progress. Wait for it to finish, or contact Sagora.";
+  const job = await db.get("SELECT status FROM job WHERE request_id=?", requestId) as { status: string } | undefined;
+  if (job && !["unscheduled", "scheduled"].includes(job.status)) return "The work has already started.";
+  return null;
+}
+
+export async function changeLandSize(farmerId: string, requestId: string, acres: number): Promise<LandChange> {
+  const request = await getRequest(requestId);
+  if (!request || !ownedBy(request, farmerId)) return { ok: false, reason: "That request is not yours." };
+  if (!(acres > 0) || acres > 10000) return { ok: false, reason: "Enter the land size" };
+  if (Math.abs(acres - request.acres) < 0.005) return { ok: false, reason: "That is the land size already on this request." };
+  const blocked = await landChangeBlocker(requestId);
+  if (blocked) return { ok: false, reason: blocked };
+
+  const now = new Date().toISOString();
+  const reason = "The farmer changed the land size";
+  const providers = await db.tx<string[]>(async (t) => {
+    // Re-checked inside the transaction: a payment landing between the check and here keeps the
+    // booking as it is.
+    const paid = await t.get("SELECT COALESCE(SUM(amount_minor),0) AS n FROM payment WHERE request_id=?", requestId) as { n: number };
+    if (Number(paid.n) > 0) throw new AcceptRefused("You have already paid, so Sagora has to change this for you. Contact Sagora.");
+    const asked = await t.all(`SELECT DISTINCT business_id FROM quote WHERE request_id=? AND status IN ('sent','accepted')`, requestId) as { business_id: string }[];
+    await t.run("UPDATE quote SET status='withdrawn' WHERE request_id=? AND status IN ('sent','accepted')", requestId);
+    // Every reservation for this request goes: the open quotes' holds and an accepted one's alike.
+    await t.run(`UPDATE resource_hold SET status='released', released_at=?, release_reason=?
+         WHERE request_id=? AND status IN ('held','converted')`, now, reason, requestId);
+    // Accepted but unpaid: the agreement was never paid against, so it is undone and the job goes
+    // back to waiting, keeping its row and history for the provider who quotes again.
+    await t.run("DELETE FROM agreement WHERE request_id=?", requestId);
+    const job = await t.get("SELECT id FROM job WHERE request_id=?", requestId) as { id: string } | undefined;
+    if (job) {
+      await t.run("DELETE FROM job_asset WHERE job_id=?", job.id);
+      await t.run(`UPDATE job SET status='unscheduled', start_date=NULL, end_date=NULL, block_from=NULL, block_to=NULL,
+             operator_id=NULL, ready_checks='', ready_at=NULL, updated_at=? WHERE id=?`, now, job.id);
+    }
+    await t.run(`UPDATE service_request SET acres=?, status='awaiting_quotes', requote_at=?, requote_reason=?, updated_at=?
+         WHERE id=?`, acres, now, `Land size changed from ${request.acres} to ${acres} acres`, now, requestId);
+    return asked.map((a) => a.business_id);
+  }).catch((e: unknown) => {
+    if (e instanceof AcceptRefused) return e;
+    throw e;
+  });
+  if (providers instanceof AcceptRefused) return { ok: false, reason: providers.message };
+  await audit(farmerId, "request.land_changed", requestId, `${request.acres} to ${acres}`);
+  return { ok: true, before: request.acres, after: acres, reference: request.reference, providers };
 }
 
 /** The farmer turns one quote down. The request stays open for the others. */

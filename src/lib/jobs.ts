@@ -74,6 +74,8 @@ export type Job = {
   workNote: string; reportedAcres: number | null; reportedAt: string | null;
   confirmedAt: string | null; concern: string; assetIds: string[];
   readyChecks: ReadyCheck[]; readyAt: string | null; mobilisedAt: string | null; startedAt: string | null;
+  /** The farmer (or a coordinator for them) said the provider has started. Empty until then. */
+  startConfirmedAt: string;
   /**
    * The wider span this job makes the machines unavailable for: the work dates plus travel each
    * side. Equal to the work dates on jobs written before migration 028.
@@ -87,6 +89,7 @@ type Row = {
   work_note: string; reported_acres: number | null; reported_at: string | null;
   confirmed_at: string | null; concern: string;
   ready_checks?: string; ready_at?: string | null; mobilised_at?: string | null; started_at?: string | null;
+  start_confirmed_at?: string | null;
   block_from?: string | null; block_to?: string | null;
 };
 
@@ -99,6 +102,7 @@ async function fromRow(r: Row): Promise<Job> {
     confirmedAt: r.confirmed_at, concern: r.concern, assetIds: ids.map((i) => i.equipment_id),
     readyChecks: (r.ready_checks ?? "").split(",").filter((c): c is ReadyCheck => READY_CHECKS.some((x) => x.id === c)),
     readyAt: r.ready_at ?? null, mobilisedAt: r.mobilised_at ?? null, startedAt: r.started_at ?? null,
+    startConfirmedAt: r.start_confirmed_at ?? "",
     blockFrom: r.block_from ?? r.start_date, blockTo: r.block_to ?? r.end_date,
   };
 }
@@ -475,6 +479,81 @@ export async function raiseConcern(farmerId: string, requestId: string, concern:
   await db.run("UPDATE job SET status='disputed', concern=?, updated_at=? WHERE id=?", concern.trim(), new Date().toISOString(), row.id);
   await audit(farmerId, "job.concern_raised", row.id, concern.trim());
   return { ok: true };
+}
+
+/* -------------------------------------------------------- the start day */
+
+// Joseph, 11 Dec 2026: on the day work is due to start the farmer is asked whether the provider
+// has started, by email and in the app. A "yes" from the farmer, or from a coordinator who rang
+// them, settles it. A job due with neither that nor a start from the provider is in Sagora's queue.
+
+/** Today's date where the farmers are, as YYYY-MM-DD. */
+export const localDay = (d = new Date()): string => d.toLocaleDateString("en-CA", { timeZone: ZONE });
+
+/** Paid Sagora work due to start on or before today that nobody has said has started. */
+const DUE_UNCONFIRMED = (j: string) => `${j}.request_id IN (SELECT id FROM service_request WHERE private_to IS NULL)
+  AND ${j}.start_confirmed_at = ''
+  AND ${j}.start_date IS NOT NULL AND ${j}.status IN ('scheduled','in_progress')
+  AND EXISTS (SELECT 1 FROM booking b WHERE b.request_id = ${j}.request_id)`;
+
+/**
+ * The farmer says the provider has started. `staffId` records a coordinator doing it after a
+ * phone call, for any request; without it, the request must be the farmer's own.
+ */
+export async function confirmStarted(actorId: string, requestId: string, staffId?: string): Promise<FarmerDecision> {
+  const owned = staffId ? "" : `AND ${OWNED_BY("r.")}`;
+  const row = await db.get(`SELECT j.id FROM job j JOIN service_request r ON r.id = j.request_id
+       WHERE j.request_id=? ${owned} AND ${DUE_UNCONFIRMED("j")} AND j.start_date <= ?`,
+    ...(staffId ? [requestId, localDay()] : [requestId, actorId, actorId, localDay()])) as { id: string } | undefined;
+  if (!row) return { ok: false, reason: "There is no work due to start on this request today." };
+  const now = new Date().toISOString();
+  await db.run("UPDATE job SET start_confirmed_at=?, start_confirmed_by=?, updated_at=? WHERE id=? AND start_confirmed_at=''",
+    now, staffId ? `staff:${staffId}` : `farmer:${actorId}`, now, row.id);
+  await audit(staffId ?? actorId, staffId ? "job.start_confirmed_for_farmer" : "job.start_confirmed", row.id);
+  return { ok: true };
+}
+
+/**
+ * Asks each farmer whose work is due today whether it has started. Run by the daily cron; one
+ * message per job per start date, however often it runs.
+ */
+export async function sendStartChecks(): Promise<number> {
+  const { notify } = await import("./outbox");
+  const rows = await db.all(`SELECT j.start_date, r.reference, r.contact_email, b.name AS business FROM job j
+       JOIN service_request r ON r.id = j.request_id JOIN provider_business b ON b.id = j.business_id
+       WHERE ${DUE_UNCONFIRMED("j")} AND j.start_date = ? AND r.status <> 'cancelled'`, localDay()) as
+    { start_date: string; reference: string; contact_email: string | null; business: string }[];
+  let sent = 0;
+  for (const r of rows) {
+    if (!r.contact_email) continue;
+    await notify({
+      kind: "job.start_check",
+      dedupeKey: `job.start_check:${r.reference}:${r.start_date}`,
+      to: r.contact_email,
+      subject: `Has ${r.business} started work on ${r.reference}?`,
+      text: `The work on ${r.reference} is due to start today. When ${r.business} has started on your farm, ` +
+        `open your request on Sagora and confirm it. If they have not come, Sagora will call you.`,
+    });
+    sent++;
+  }
+  return sent;
+}
+
+/** The farmer is told when the provider has no replacement for a machine that cannot work. */
+export async function tellFarmerNoReplacement(jobId: string): Promise<void> {
+  const r = await db.get(`SELECT r.reference, r.contact_email, b.name AS business FROM job j
+       JOIN service_request r ON r.id = j.request_id JOIN provider_business b ON b.id = j.business_id
+       WHERE j.id=? AND r.private_to IS NULL`, jobId) as { reference: string; contact_email: string | null; business: string } | undefined;
+  if (!r?.contact_email) return;
+  const { notify } = await import("./outbox");
+  await notify({
+    kind: "job.no_replacement",
+    dedupeKey: `job.no_replacement:${jobId}`,
+    to: r.contact_email,
+    subject: `A machine for ${r.reference} has broken down`,
+    text: `${r.business} has a machine for ${r.reference} that cannot work, and no replacement yet. ` +
+      `Sagora will contact you to agree a new date, or a refund if you would rather not wait.`,
+  });
 }
 
 /** Machines on this job that cannot currently work, so the job can be flagged without losing it. */

@@ -1173,6 +1173,104 @@ for (const svc of [
 }
 await ok("after every journey the ledger balances", await ledger.ledgerIsBalanced());
 
+// Joseph, 11 Dec 2026: three farming disruptions.
+console.log("\nA missed start: the farmer is asked, and Sagora sees work nobody says has started");
+{
+  const followUps = await import("../src/lib/follow-ups");
+  const notStarted = async () => (await followUps.queues()).find((q) => q.id === "notstarted")!.items;
+  const due = await fullyPaid("start-day", "MM-START-1");
+  const today = jobs.localDay();
+  await db.run("UPDATE job SET start_date=?, end_date=? WHERE id=?", today, today, due.jobId);
+  const unpaid = await paidJobFixture("start-unpaid");
+  await db.run("UPDATE job SET start_date=?, end_date=? WHERE id=?", today, today, unpaid.jobId);
+
+  const sent = await jobs.sendStartChecks();
+  const asked = await db.all("SELECT subject FROM notification_outbox WHERE kind='job.start_check' AND recipient=?", `${due.farmer}@example.test`) as { subject: string }[];
+  await ok("the farmer whose paid work starts today is asked whether it has started", sent >= 1 && asked.length === 1);
+  await jobs.sendStartChecks();
+  await ok("and asked once, however often the check runs",
+    (await db.all("SELECT 1 FROM notification_outbox WHERE kind='job.start_check' AND recipient=?", `${due.farmer}@example.test`)).length === 1);
+  await ok("unpaid work is not asked about",
+    (await db.all("SELECT 1 FROM notification_outbox WHERE kind='job.start_check' AND recipient=?", `${unpaid.farmer}@example.test`)).length === 0);
+  await ok("Sagora's queue shows the paid job as due and not started", (await notStarted()).some((i) => i.reference === due.req.reference));
+  await ok("but not the unpaid one", !(await notStarted()).some((i) => i.reference === unpaid.req.reference));
+
+  await ok("another farmer cannot confirm it", !(await jobs.confirmStarted(unpaid.farmer, due.req.id)).ok);
+  await ok("the farmer confirms the provider has started", (await jobs.confirmStarted(due.farmer, due.req.id)).ok);
+  await ok("which takes it out of the queue", !(await notStarted()).some((i) => i.reference === due.req.reference));
+  await ok("and is recorded once", !(await jobs.confirmStarted(due.farmer, due.req.id)).ok);
+
+  // A coordinator who rang the farmer records it for them.
+  const rung = await fullyPaid("start-rung", "MM-START-2");
+  await db.run("UPDATE job SET start_date=?, end_date=? WHERE id=?", today, today, rung.jobId);
+  await ok("a job nobody answered about is in the queue", (await notStarted()).some((i) => i.reference === rung.req.reference && i.startRequestId === rung.req.id));
+  await ok("a coordinator records the farmer's answer", (await jobs.confirmStarted(staffA, rung.req.id, staffA)).ok);
+  await ok("and it leaves the queue", !(await notStarted()).some((i) => i.reference === rung.req.reference));
+
+  // The provider pressing Start also settles it.
+  const own = await fullyPaid("start-own", "MM-START-3");
+  await finishWork(own.biz, own.owner, own.jobId, 4);
+  await ok("work the provider has started is never in the queue", !(await notStarted()).some((i) => i.reference === own.req.reference));
+}
+
+console.log("\nA new land size before payment triggers a new quote");
+{
+  const followUps = await import("../src/lib/follow-ups");
+  const requote = async () => (await followUps.queues()).find((q) => q.id === "requote")!.items;
+
+  // Before acceptance: the open quote closes and frees its machines.
+  const farmer = await user("Land farmer");
+  const p = await providerFixture("land-open");
+  const req = await requests.createRequest(farmer, {
+    service: "ploughing", acres: 4, landAccess: "easy", landCondition: "", landClearance: "cleared", district: "Bo", village: "Landville",
+    preferredDate: inDays(30), alternateDate: null, notes: "", contactName: "Land farmer", contactPhone: "76000002", contactEmail: `${farmer}@example.test`,
+  });
+  const q1 = await quotes.sendQuote(req.id, p.biz, p.owner, quoteInput(p, inDays(30)));
+  if (!q1.ok) throw new Error(q1.reason);
+  const changed = await quotes.changeLandSize(farmer, req.id, 6);
+  await ok("a farmer can change the land size while quotes are open", changed.ok && changed.ok && changed.providers.includes(p.biz));
+  await ok("the open quote closes", (await quotes.getQuote(q1.quote.id))!.status === "withdrawn");
+  await ok("and its machines are free", (await db.all("SELECT 1 FROM resource_hold WHERE quote_id=? AND status='held'", q1.quote.id)).length === 0);
+  await ok("the request waits for quotes on 6 acres", (await requests.getById(req.id))!.status === "awaiting_quotes" && (await requests.getById(req.id))!.acres === 6);
+  await ok("Sagora's queue shows a new quote is needed", (await requote()).some((i) => i.reference === req.reference));
+  await ok("someone else cannot change it", !(await quotes.changeLandSize(p.owner, req.id, 8)).ok);
+  const q2 = await quotes.sendQuote(req.id, p.biz, p.owner, quoteInput(p, inDays(30)));
+  await ok("the provider can send a new quote", q2.ok);
+  await ok("which takes it out of the queue", !(await requote()).some((i) => i.reference === req.reference));
+
+  // Accepted but unpaid: the acceptance is undone and the same provider quotes again.
+  const acc = await paidJobFixture("land-accepted");
+  const before = await quotes.agreementFor(acc.req.id);
+  const again = await quotes.changeLandSize(acc.farmer, acc.req.id, 7);
+  await ok("an accepted, unpaid booking can have its land size changed", Boolean(before) && again.ok);
+  await ok("the acceptance is undone", (await quotes.agreementFor(acc.req.id)) === null);
+  const j = (await jobs.jobForRequest(acc.req.id))!;
+  await ok("the job no longer holds dates or machines", j.status === "unscheduled" && !j.startDate && j.assetIds.length === 0);
+  await ok("nothing is held for it", (await db.all("SELECT 1 FROM resource_hold WHERE request_id=? AND status IN ('held','converted')", acc.req.id)).length === 0);
+  const re = await quotes.sendQuote(acc.req.id, acc.biz, acc.owner, quoteInput(acc.provider, inDays(20)));
+  await ok("the provider sends a revised quote", re.ok);
+  if (re.ok) {
+    await ok("and the farmer can accept it", (await quotes.acceptQuote(re.quote.id, acc.farmer)).ok);
+    const job2 = (await jobs.jobForRequest(acc.req.id))!;
+    await ok("which books the same job again", job2.id === acc.jobId && job2.status === "scheduled" && job2.assetIds.length > 0);
+  }
+
+  // Once anything is paid, it goes to Sagora instead.
+  const paidUp = await fullyPaid("land-paid", "MM-LAND-1");
+  const refused = await quotes.changeLandSize(paidUp.farmer, paidUp.req.id, 9);
+  await ok("after payment the farmer is sent to Sagora", !refused.ok && refused.reason.includes("Contact Sagora"));
+  await ok("and nothing about the booking moved", (await quotes.agreementFor(paidUp.req.id)) !== null && (await requests.getById(paidUp.req.id))!.acres === 4);
+}
+
+console.log("\nA breakdown with no replacement: the farmer is told");
+{
+  const broken = await fullyPaid("no-replacement", "MM-NOREP-1");
+  await jobs.tellFarmerNoReplacement(broken.jobId);
+  await jobs.tellFarmerNoReplacement(broken.jobId);
+  const told = await db.all("SELECT subject FROM notification_outbox WHERE kind='job.no_replacement' AND recipient=?", `${broken.farmer}@example.test`) as { subject: string }[];
+  await ok("the farmer is emailed once, with the request named", told.length === 1 && told[0].subject.includes(broken.req.reference));
+}
+
 console.log(`\n${checks - fail.length}/${checks} checks passed.`);
 if (fail.length) {
   console.log(`\nFailures:\n${fail.map((f) => `  - ${f}`).join("\n")}`);

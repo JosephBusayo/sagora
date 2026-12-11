@@ -5,6 +5,7 @@ import { purgeExpiredDocuments } from "@/lib/business-documents";
 import { sweepExpired } from "@/lib/holds";
 import { sweepExpiredQuotes, sweepUnpaidBookings } from "@/lib/quotes";
 import { remindStalledProviders } from "@/lib/analytics";
+import { sendStartChecks } from "@/lib/jobs";
 
 /**
  * Sends whatever is waiting in the outbox, checks open Monime checkouts, purges any provider
@@ -39,7 +40,10 @@ export async function GET(req: Request) {
   // One reminder to providers who stopped setting up. Off unless ABANDONED_REG_EMAILS=on, and
   // queued before the drain below so it goes out on this same run.
   const setupReminders = await remindStalledProviders();
+  // The start day (Joseph, 11 Dec 2026): each farmer whose paid work is due today is asked whether
+  // the provider has started. Queued before the drain so it goes out on this run.
+  const startChecks = await sendStartChecks();
   return Response.json({
-    outbox: await drain(100), checkouts, documentsPurged, quotesExpired, holdsReleased, bookingsLapsed, setupReminders,
+    outbox: await drain(100), checkouts, documentsPurged, quotesExpired, holdsReleased, bookingsLapsed, setupReminders, startChecks,
   });
 }

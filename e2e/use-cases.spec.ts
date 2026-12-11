@@ -160,7 +160,7 @@ test("a provider who needs to see the farm cannot quote until the inspection is 
   await signIn(page, PROVIDER, "provider");
   await page.goto(`/provider/requests?open=${reference}`);
   const dialog = page.getByRole("dialog");
-  if (!(await dialog.count())) await page.getByRole("button", { name: `Open request ${reference}` }).click();
+  if (!(await dialog.waitFor({ timeout: 5000 }).then(() => true, () => false))) await page.getByRole("button", { name: `Open request ${reference}` }).click();
   await openMyQuote(dialog);
   // The inspection is asked above the quote, on the My quote tab: two answers, not a dropdown.
   await dialog.getByText("Request an inspection, or send a quote").click();
@@ -187,7 +187,7 @@ test("a provider who needs to see the farm cannot quote until the inspection is 
   await expect(fpg.getByText(/You suggested .* at 10:00\. Waiting for/)).toBeVisible();
 
   await page.goto(`/provider/requests?open=${reference}`);
-  if (!(await dialog.count())) await page.getByRole("button", { name: `Open request ${reference}` }).click();
+  if (!(await dialog.waitFor({ timeout: 5000 }).then(() => true, () => false))) await page.getByRole("button", { name: `Open request ${reference}` }).click();
   await openMyQuote(dialog);
   await expect(dialog.getByText(/The farmer suggested .* at 10:00/)).toBeVisible();
   await dialog.getByLabel("Day").fill(inDays(4));
@@ -205,7 +205,7 @@ test("a provider who needs to see the farm cannot quote until the inspection is 
   await fctx.close();
 
   await page.goto(`/provider/requests?open=${reference}`);
-  if (!(await dialog.count())) await page.getByRole("button", { name: `Open request ${reference}` }).click();
+  if (!(await dialog.waitFor({ timeout: 5000 }).then(() => true, () => false))) await page.getByRole("button", { name: `Open request ${reference}` }).click();
   await openMyQuote(dialog);
   await expect(dialog.getByText(/Visit booked for .* at 14:30/)).toBeVisible();
 
