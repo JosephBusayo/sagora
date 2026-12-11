@@ -143,6 +143,7 @@ export function AssetModal({ asset, category: asked = "machine", machines = [], 
     const reversedLease = fd.get("ownership") === "leased" && leaseFrom && leaseTo && leaseTo < leaseFrom;
     return step === 0
       ? (!fd.get("kind") ? "Choose the equipment type" : !String(fd.get("brand") ?? "").trim() ? "Enter the brand" : !String(fd.get("model") ?? "").trim() ? "Enter the model"
+        : fd.get("ownership") === "leased" && !leaseTo ? "Enter the date the lease ends"
         : reversedLease ? "The lease cannot end before it starts" : "")
       : fd.getAll("services").length === 0 ? "Choose what this equipment is used for"
       // The server refuses a machine without its critical specifications. Asked here too, so

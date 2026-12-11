@@ -357,6 +357,22 @@ console.log("\nThe server refuses a quote whose kit, operator or lease cannot do
   } catch { threw = true; }
   ok("a lease that ends before it starts cannot be stored", threw);
   ok("and nothing was written", !(await db.get("SELECT 1 FROM equipment WHERE name='Backwards Lease'")));
+
+  // Joseph, 11 Dec 2026: no open-ended leases.
+  let openEnded = false;
+  try {
+    await equipment.addAsset(kBiz, kOwner, {
+      name: "Open Lease", kind: "tractor", identifier: "KT-4", ownership: "leased", notes: "", specs: TRACTOR, leaseFrom: inDays(1),
+    });
+  } catch { openEnded = true; }
+  ok("a leased machine without an end date cannot be stored", openEnded);
+  // One saved before the rule cannot be used until the end date is added.
+  const legacy = await equipment.addAsset(kBiz, kOwner, {
+    name: "Old Lease", kind: "tractor", identifier: "KT-5", ownership: "leased", notes: "", specs: TRACTOR, leaseFrom: inDays(1), leaseTo: inDays(90),
+  });
+  await db.run("UPDATE equipment SET lease_to='', review='approved' WHERE id=?", legacy.id);
+  const old = (await equipment.getAsset(kBiz, legacy.id))!;
+  ok("an older lease with no end date makes the machine unavailable", equipment.unavailableReason(old, inDays(5)) === "Lease end date missing");
 }
 
 console.log(`\n${n - fails.length}/${n} checks passed.`);

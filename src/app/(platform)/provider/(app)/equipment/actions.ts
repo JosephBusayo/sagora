@@ -98,7 +98,9 @@ function parse(fd: FormData) {
     if (lessor.length > 80) fieldErrors.lessor = "Use 80 characters or fewer";
     const dated = (v: string) => !v || /^\d{4}-\d{2}-\d{2}$/.test(v);
     if (!dated(leaseFrom)) fieldErrors.leaseFrom = "Enter a date, or leave it empty";
-    if (!dated(leaseTo)) fieldErrors.leaseTo = "Enter a date, or leave it empty";
+    // A leased machine must say when the lease ends (Joseph, 11 Dec 2026).
+    if (!leaseTo) fieldErrors.leaseTo = "Enter the date the lease ends";
+    else if (!dated(leaseTo)) fieldErrors.leaseTo = "Enter the date the lease ends";
     else if (leaseFrom && leaseTo && leaseTo < leaseFrom) fieldErrors.leaseTo = "The lease cannot end before it starts";
     if (leaseNotes.length > 200) fieldErrors.leaseNotes = "Use 200 characters or fewer";
   }

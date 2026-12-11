@@ -453,6 +453,7 @@ export async function quoteKitProblem(
  */
 export function leaseGap(a: Pick<Asset, "name" | "ownership" | "leaseFrom" | "leaseTo">, from: string, to: string): string | null {
   if (a.ownership !== "leased") return null;
+  if (!a.leaseTo) return `${a.name} is leased with no end date. Add the date the lease ends first.`;
   if (a.leaseTo && to > a.leaseTo) return `${a.name} is leased only until ${a.leaseTo}, before this work ends.`;
   if (a.leaseFrom && from < a.leaseFrom) return `${a.name} is not on lease until ${a.leaseFrom}, after this work starts.`;
   return null;

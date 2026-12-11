@@ -270,6 +270,8 @@ export function unavailableReason(a: Asset, on?: string): string | null {
   if (a.condition === "repair") return "Under repair";
 
   // A machine on loan cannot be committed outside the days it is actually available.
+  // Saved before leases had to end: unusable until somebody adds the end date.
+  if (a.ownership === "leased" && !a.leaseTo) return "Lease end date missing";
   if (a.ownership === "leased" && a.leaseTo) {
     const day = on ?? new Date().toISOString().slice(0, 10);
     if (day > a.leaseTo) return `Lease ended ${a.leaseTo}`;
@@ -369,6 +371,8 @@ export type AssetInput = {
 function extras(input: AssetInput, now: string) {
   // The form refuses this with a message beside the field; this is the floor under it, so a lease
   // that ends before it starts can never be stored by any way in (go-live T4, 9 Dec 2026).
+  // Joseph, 11 Dec 2026: a lease always has an end date. No open-ended leases.
+  if (input.ownership === "leased" && !(input.leaseTo ?? "").trim()) throw new Error("Enter the date the lease ends");
   if (input.ownership === "leased" && input.leaseFrom && input.leaseTo && input.leaseTo.trim() < input.leaseFrom.trim()) {
     throw new Error("The lease cannot end before it starts");
   }
