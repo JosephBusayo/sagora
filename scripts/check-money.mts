@@ -1107,6 +1107,72 @@ console.log("\nRelease gate: one machine, the same dates, two quotes sent at the
   }
 }
 
+// Go-live, "one complete journey for each launch service" (Karim, 9 Dec 2026): request, the right
+// provider, quote, acceptance, payment, assignment, completion, confirmation, payout and earnings,
+// with the land, rate, days and dates the same at every step.
+for (const svc of [
+  { service: "ploughing", kit: ["tractor", "plough"] },
+  { service: "planting", kit: ["tractor", "seed_drill"] },
+  { service: "harvesting", kit: ["combine"] },
+]) {
+  console.log(`\nLaunch journey: ${svc.service}`);
+  const owner = await user(`Journey owner ${svc.service}`, "provider");
+  const biz = randomUUID();
+  await db.run(`INSERT INTO provider_business (id, user_id, name, phone, email, district, town, operating_districts, services, status, created_at, updated_at)
+     VALUES (?,?,?,'76000000',?,'Tonkolili','Magburaka','["Tonkolili"]',?,'approved',?,?)`,
+    biz, owner, `Journey ${svc.service}`, `${biz}@example.test`, JSON.stringify([svc.service]), now, now);
+  const assets = [];
+  for (const kind of svc.kit) assets.push(await machine(biz, `Journey ${kind}`, kind));
+  const driver = await operator(biz, `Journey driver ${svc.service}`);
+  const farmer = await user(`Journey farmer ${svc.service}`);
+  // 2.5 hectares, typed in hectares: 6.18 acres on every screen after.
+  const req = await requests.createRequest(farmer, {
+    service: svc.service, acres: 6.18, district: "Tonkolili", village: "Matotoka", landAccess: "easy", landCondition: "",
+    landClearance: "cleared", crop: svc.service === "ploughing" ? "" : "Rice", notes: "", preferredDate: inDays(60), alternateDate: null,
+    contactName: "Journey", contactPhone: "76000123", contactEmail: `${farmer}@example.test`,
+  });
+  await ok("the request reaches the provider who covers it",
+    (await requests.providersCovering({ district: "Tonkolili", service: svc.service })).some((p) => p.businessId === biz));
+  const start = inDays(60);
+  const sent = await quotes.sendQuote(req.id, biz, owner, {
+    includes: "Fuel", note: "", startDate: start, daysToComplete: 3, dailyRateMinor: 40000, amountMinor: 120000,
+    assetIds: assets, operatorId: driver, capacityConfirmed: true,
+  });
+  await ok("the provider can quote with the right kit", sent.ok);
+  if (!sent.ok) continue;
+  await ok("accepting books the quoted dates and machines", (await quotes.acceptQuote(sent.quote.id, farmer)).ok);
+  const a = (await quotes.agreementFor(req.id))!;
+  await ok("the agreement is 3 days at 400.00, 1,200.00, plus the 120.00 fee",
+    a.amountMinor === 120000 && a.feeMinor === 12000 && a.farmerTotalMinor === 132000);
+  const job = (await jobs.jobForRequest(req.id))!;
+  await ok("the job runs the quoted three days", job.startDate === start && job.endDate === inDays(62));
+  await ok("with every machine and the operator assigned",
+    assets.every((id) => job.assetIds.includes(id)) && job.operatorId === driver);
+  await ok("and is awaiting payment until paid", (await jobs.listJobs(biz)).find((j) => j.id === job.id)!.awaitingPayment);
+  const paidIn = await payments.recordPayment(staffA, {
+    requestId: req.id, amountMinor: a.farmerTotalMinor, method: "mobile_money", externalRef: `MM-J-${svc.service}`, note: "",
+  });
+  await ok("paying in full books it", paidIn.ok && paidIn.outcome === "booked");
+  await finishWork(biz, owner, job.id, 6.18);
+  await ok("the provider reports the same land the farmer asked for",
+    (await jobs.jobForRequest(req.id))!.reportedAcres === (await requests.getById(req.id))!.acres);
+  await jobs.confirmDelivery(farmer, req.id);
+  await db.run("UPDATE job SET confirmed_at=? WHERE request_id=?",
+    new Date(Date.now() - (settlement.HOLD_HOURS + 1) * 3600_000).toISOString(), req.id);
+  const prep = await settlement.preparePayout(staffA, req.id);
+  await ok("once confirmed and past the hold, a payout is prepared", prep.ok);
+  if (!prep.ok || !prep.value) continue;
+  const releaseId = prep.value;
+  const release = (await settlement.getRelease(releaseId))!;
+  await ok("the payout is the provider's full price", release.netMinor === a.amountMinor && release.feeMinor === a.feeMinor);
+  await ok("a second person approves it", (await settlement.approveRelease(staffB, releaseId)).ok);
+  await ok("and it is sent for exactly that", (await settlement.markSent(staffB, releaseId, "mobile_money", `MM-JP-${svc.service}`, release.netMinor)).ok);
+  const earned = await revenue.revenueByMachine(biz);
+  await ok("the machines' earnings add up to the payout, once", earned.totalEarnedMinor === a.amountMinor && earned.jobs === 1);
+  await ok("farmer paid = provider price + Sagora's fee, exactly", a.farmerTotalMinor === release.netMinor + release.feeMinor);
+}
+await ok("after every journey the ledger balances", await ledger.ledgerIsBalanced());
+
 console.log(`\n${checks - fail.length}/${checks} checks passed.`);
 if (fail.length) {
   console.log(`\nFailures:\n${fail.map((f) => `  - ${f}`).join("\n")}`);

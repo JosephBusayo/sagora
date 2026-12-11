@@ -200,6 +200,9 @@ test("scheduling commits the machines for those dates", async ({ page }) => {
   await expect(card.getByText("Scheduled", { exact: true })).toBeVisible();
   await expect(card.locator("p.asset__notes")).toContainText("Green Tractor");
   await expect(card.locator("p.asset__notes")).toContainText("Shared Plough");
+
+  // The work moved from one day to three: the farmer is told the new dates.
+  expect(mailsTo(FARMER.email).some((m) => m.subject.includes(`The dates have changed on ${refA}`))).toBe(true);
 });
 
 test("the same plough cannot be committed to an overlapping job", async ({ page }) => {

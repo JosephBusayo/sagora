@@ -36,6 +36,23 @@ export async function scheduleJobAction(_prev: FormState, fd: FormData): Promise
   const result = await scheduleJob(business.id, user.id, jobId, { startDate, endDate, operatorId, assetIds });
   if (!result.ok) return { error: result.reason, values };
 
+  // New dates are the farmer's business too: a field flooded or a harvest delayed moves the work,
+  // and the farmer has to hear it from Sagora rather than find out on the day (go-live, 9 Dec 2026).
+  if (before?.startDate && (before.startDate !== startDate || before.endDate !== endDate)) {
+    const row = await db.get(`SELECT r.contact_email AS email, r.reference AS reference FROM job j
+         JOIN service_request r ON r.id = j.request_id WHERE j.id = ?`, jobId) as { email: string; reference: string } | undefined;
+    await audit(user.id, "job.rescheduled", jobId, `${before.startDate}–${before.endDate} to ${startDate}–${endDate}`);
+    if (row?.email) {
+      await notify({
+        kind: "job.rescheduled",
+        dedupeKey: `job.rescheduled:${jobId}:${startDate}:${endDate}`,
+        to: row.email,
+        subject: `The dates have changed on ${row.reference}`,
+        text: `${business.name} has moved the work on ${row.reference} to ${startDate} to ${endDate}. Your price and terms have not changed.`,
+      });
+    }
+  }
+
   // Swapping a machine on planned work is recorded, and the farmer is told. The brief: one job
   // reference survives changes, with its history intact.
   const removed = (before?.assetIds ?? []).filter((id) => !assetIds.includes(id));
