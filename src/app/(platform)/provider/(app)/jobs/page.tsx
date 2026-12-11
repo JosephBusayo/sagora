@@ -10,7 +10,7 @@ import { districtLabel } from "@/lib/business";
 import { serviceLabel } from "@/lib/requests";
 import { getAsset, selectableAssets } from "@/lib/equipment";
 import { listMembers } from "@/lib/team";
-import { dispatchBlockers, JOB_STATUS_LABEL, READY_CHECKS, atRiskAssets, listJobs, machineChanges, type JobStatus } from "@/lib/jobs";
+import { AWAITING_PAYMENT_LABEL, dispatchBlockers, JOB_STATUS_LABEL, READY_CHECKS, atRiskAssets, listJobs, machineChanges, type JobStatus } from "@/lib/jobs";
 import { flagsForJob, openOnly } from "@/lib/flags";
 import { allocationFor, sharePercent } from "@/lib/revenue";
 import { JobsList, type JobView } from "@/components/jobs/JobsList";
@@ -55,7 +55,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<Fil
       village: j.village,
       acres: j.acres,
       status: j.status,
-      statusLabel: JOB_STATUS_LABEL[j.status as JobStatus],
+      // Accepted but unpaid is provisional, not "Scheduled" (R-02).
+      statusLabel: j.awaitingPayment ? AWAITING_PAYMENT_LABEL : JOB_STATUS_LABEL[j.status as JobStatus],
+      awaitingPayment: j.awaitingPayment,
       startDate: fmt(j.startDate),
       endDate: fmt(j.endDate),
       assetNames: names,

@@ -335,6 +335,15 @@ test("a payout waits for the farmer's confirmation, not the provider's word", as
   await p.page.goto("/provider/jobs");
   await p.page.getByRole("button", { name: `Open job ${refA}` }).click();
   const card = p.page.getByRole("dialog", { name: `Job ${refA}` });
+  // The booked job goes out and starts before it can be reported (R-02, 9 Dec 2026).
+  for (const box of await card.getByRole("checkbox").all()) await box.check();
+  await card.getByRole("button", { name: "Save readiness" }).click();
+  await expect(card.getByText("Ready for dispatch.")).toBeVisible();
+  await card.getByRole("button", { name: "Equipment on the way" }).click();
+  await expect(card.getByText(/Equipment on the way since/)).toBeVisible();
+  await card.getByRole("button", { name: "Start work" }).click();
+  await expect(p.page.locator("tbody tr").filter({ hasText: refA }).getByText("Work started")).toBeVisible();
+  if (!(await card.isVisible())) await p.page.getByRole("button", { name: `Open job ${refA}` }).click();
   await card.getByRole("button", { name: "Report work done" }).click();
   const d = p.page.getByRole("dialog");
   await d.getByLabel("How much was done (acres)").fill("4");

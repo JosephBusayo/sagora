@@ -95,6 +95,18 @@ async function agreedJob(browser: Browser, acres: string, village: string, start
   return reference;
 }
 
+/**
+ * The farmer's payment, as Sagora records it. Payments have their own spec; this one is about what
+ * happens to the work once a booking is confirmed, so it confirms the booking directly.
+ */
+async function confirmBooking(reference: string) {
+  const r = await testGet(`SELECT r.id, j.id AS job_id, a.business_id, a.amount_minor FROM service_request r
+     JOIN job j ON j.request_id=r.id JOIN agreement a ON a.request_id=r.id WHERE r.reference=?`, reference) as
+    { id: string; job_id: string; business_id: string; amount_minor: number };
+  await testRun(`INSERT INTO booking (id, request_id, job_id, business_id, amount_minor, confirmed_at, confirmed_by)
+     VALUES (?,?,?,?,?,?,'e2e') ON CONFLICT DO NOTHING`, `bk-${r.id}`, r.id, r.job_id, r.business_id, r.amount_minor, new Date().toISOString());
+}
+
 const jobCard = (page: Page, reference: string) => page.locator("tbody tr").filter({ hasText: reference });
 const openJob = async (page: Page, reference: string) => {
   const dialog = page.getByRole("dialog", { name: `Job ${reference}` });
@@ -151,7 +163,19 @@ test("an accepted quote creates a job already planned on the quote's dates and m
   await signInProvider(page);
   await page.goto("/provider/jobs");
   await expect(page.getByRole("heading", { name: "My Jobs", exact: true })).toBeVisible();
-  // The quote carries its dates and machines (commit c25ceac), so the job starts out planned.
+  // Accepted but unpaid is provisional (R-02, 9 Dec 2026): not "Scheduled", nothing to dispatch
+  // and no "Report work done", until the farmer pays.
+  await expect(jobCard(page, refA).getByText("Awaiting payment", { exact: true })).toBeVisible();
+  const unpaid = await openJob(page, refA);
+  await expect(unpaid.getByText(/The farmer has not paid yet/)).toBeVisible();
+  await expect(unpaid.getByRole("button", { name: "Report work done" })).toHaveCount(0);
+  await expect(unpaid.getByRole("button", { name: "Equipment on the way" })).toHaveCount(0);
+  await unpaid.getByRole("button", { name: "Close" }).last().click();
+
+  await confirmBooking(refA);
+  await confirmBooking(refB);
+  await page.reload();
+  // The quote carries its dates and machines (commit c25ceac), so the paid job is already planned.
   await expect(jobCard(page, refA).getByText("Scheduled", { exact: true })).toBeVisible();
   await expect(jobCard(page, refB).getByText("Scheduled", { exact: true })).toBeVisible();
   await page.waitForLoadState("networkidle");
@@ -323,6 +347,22 @@ test("work reported is not delivery: the farmer must confirm", async ({ page, br
 test("a farmer can raise a concern instead of confirming", async ({ page, browser }) => {
   await signInProvider(page);
   await page.goto("/provider/jobs");
+  // Since R-02 the work is reported only once the equipment has gone out and work has started.
+  const card = await openJob(page, refB);
+  await expect(card.getByRole("button", { name: "Report work done" })).toHaveCount(0);
+  // The fault earlier in this file flagged this booking too, and an open flag holds dispatch.
+  if (await card.getByLabel("What you did about it").count()) {
+    await card.getByLabel("What you did about it").fill("Plough checked, back in service");
+    await card.getByRole("button", { name: "Record it" }).click();
+    await expect(card.getByText("This booking needs attention")).toHaveCount(0);
+  }
+  for (const box of await card.getByRole("checkbox").all()) await box.check();
+  await card.getByRole("button", { name: "Save readiness" }).click();
+  await expect(card.getByText("Ready for dispatch.")).toBeVisible();
+  await card.getByRole("button", { name: "Equipment on the way" }).click();
+  await expect(card.getByText(/Equipment on the way since/)).toBeVisible();
+  await card.getByRole("button", { name: "Start work" }).click();
+  await expect(jobCard(page, refB).getByText("Work started")).toBeVisible();
   await (await openJob(page, refB)).getByRole("button", { name: "Report work done" }).click();
   const d = page.getByRole("dialog");
   await d.getByLabel("How much was done (acres)").fill("3");
@@ -339,9 +379,9 @@ test("a farmer can raise a concern instead of confirming", async ({ page, browse
   await f.ctx.close();
 
   await page.reload();
-  const card = await openJob(page, refB);
-  await expect(card.getByText("Farmer raised a concern", { exact: true })).toBeVisible();
-  await expect(card.getByText(/Only half the field/)).toBeVisible();
+  const raised = await openJob(page, refB);
+  await expect(raised.getByText("Farmer raised a concern", { exact: true })).toBeVisible();
+  await expect(raised.getByText(/Only half the field/)).toBeVisible();
   expect(mailsTo(PROV.email).some((m) => m.subject.includes("A concern was raised"))).toBe(true);
 });
 

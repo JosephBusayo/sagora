@@ -113,15 +113,17 @@ export async function setDestination(businessId: string, actorId: string, input:
 export async function earningsFor(businessId: string): Promise<{
   requestId: string; reference: string; service: string; amountMinor: number; receivedMinor: number;
   jobStatus: string; release: Release | null;
+  /** The booking was cancelled: its price is history and nothing more is coming (R-02). */
+  cancelled: boolean;
 }[]> {
-  const rows = await db.all(`SELECT a.request_id, a.amount_minor, a.fee_minor, r.reference, r.service, COALESCE(j.status,'unscheduled') AS job_status,
+  const rows = await db.all(`SELECT a.request_id, a.amount_minor, a.fee_minor, r.reference, r.service, r.status AS request_status, COALESCE(j.status,'unscheduled') AS job_status,
               (SELECT COALESCE(SUM(l.amount_minor),0) FROM ledger_entry l WHERE l.account = 'funds:' || a.request_id) AS held,
               (SELECT COALESCE(SUM(p.amount_minor),0) FROM payment p WHERE p.request_id = a.request_id) AS received
        FROM agreement a JOIN service_request r ON r.id = a.request_id
        LEFT JOIN job j ON j.request_id = a.request_id
        WHERE a.business_id = ? ORDER BY a.accepted_at DESC`, businessId) as {
       request_id: string; amount_minor: number; fee_minor: number; reference: string; service: string;
-      job_status: string; held: number; received: number;
+      job_status: string; held: number; received: number; request_status: string;
     }[];
   return Promise.all(
     rows.map(async (r) => ({
@@ -133,6 +135,7 @@ export async function earningsFor(businessId: string): Promise<{
       // top is Sagora's, so a fully paid Le4.00 job reads Le4.00 here, not Le4.40.
       receivedMinor: splitHeld(Number(r.received), { amountMinor: Number(r.amount_minor), feeMinor: Number(r.fee_minor) }).netMinor,
       jobStatus: r.job_status,
+      cancelled: r.request_status === "cancelled" || r.job_status === "cancelled",
       release: (await releasesFor(r.request_id)).find((x) => x.kind === "payout" && x.status !== "void") ?? null,
     })),
   );

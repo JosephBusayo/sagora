@@ -11,6 +11,7 @@ import { Field } from "@/components/auth/Field";
 import { sendQuoteAction } from "@/app/(platform)/provider/(app)/requests/quote-actions";
 import type { FormState } from "@/lib/auth-flows";
 import { ZONE } from "@/lib/zone";
+import { FEE_POLICY, serviceFeeOn } from "@/lib/fee";
 import { categoryOf, mountsOn } from "@/lib/catalogue";
 
 export type MyQuote = {
@@ -109,7 +110,11 @@ function Total({ label, rate, days, error }: { label: string; rate: string; days
         </output>
       </div>
       {error ? <p className="field__error">{error}</p> : (
-        <p className="field__helper">Worked out from the daily rate and the number of days.</p>
+        <p className="field__helper">
+          Worked out from the daily rate and the number of days.
+          {/* The provider's price is not the farmer's total: Sagora's fee is added on top (R-03). */}
+          {total !== null && FEE_POLICY.approved ? ` The farmer pays ${money(total + serviceFeeOn(total))}, with Sagora's ${FEE_POLICY.percent}% fee added.` : ""}
+        </p>
       )}
     </div>
   );
@@ -234,7 +239,7 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
         <dl className="setup__summary">
           {/* Daily rate, then the total it comes to (Joseph, 25 Nov 2026). */}
           {existing.dailyRate ? <><dt>Daily rate</dt><dd>{existing.dailyRate}</dd></> : null}
-          <dt>Total price</dt><dd>{existing.amount}</dd>
+          <dt>Your price</dt><dd>{existing.amount}</dd>
           <dt>Covers</dt><dd>{existing.includes}</dd>
           <dt>Can start</dt><dd>{existing.startDate}</dd>
           <dt>Days to finish</dt><dd>{existing.days}</dd>
@@ -356,7 +361,7 @@ export function QuoteForm({ requestId, service, stages, existing, assets, operat
               the provider can see what they are about to send, and read-only so the figure the
               farmer agrees to is always the one the two numbers above produce. The server works
               it out again from the same two fields and ignores anything posted here. */}
-          <Total label="Total price" rate={rate} days={days} error={e.amount} />
+          <Total label="Your price" rate={rate} days={days} error={e.amount} />
         </>
       )}
 

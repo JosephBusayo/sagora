@@ -179,10 +179,13 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ w
                 <tr key={r.requestId}>
                   <td>{r.reference}</td>
                   <td>{serviceLabel(r.service)}</td>
-                  <td>{formatAmount(r.amountMinor)}</td>
+                  <td>
+                    {formatAmount(r.amountMinor)}
+                    {r.cancelled ? <><br /><span className="field__helper">Agreed before it was cancelled</span></> : null}
+                  </td>
                   <td><span>
                     {formatAmount(r.receivedMinor)}
-                    {r.receivedMinor > 0 && r.receivedMinor < r.amountMinor ? (
+                    {!r.cancelled && r.receivedMinor > 0 && r.receivedMinor < r.amountMinor ? (
                       <>
                         <br />
                         <span className="field__helper">{formatAmount(r.amountMinor - r.receivedMinor)} still to come</span>
@@ -190,8 +193,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ w
                     ) : null}
                   </span></td>
                   <td>
-                    <span className={`pill pill--${r.jobStatus === "completed" ? "completed" : r.jobStatus === "disputed" ? "cancelled" : "awaiting_quotes"}`}>
-                      {JOB_STATUS_LABEL[r.jobStatus as JobStatus] ?? r.jobStatus}
+                    <span className={`pill pill--${r.jobStatus === "completed" ? "completed" : r.jobStatus === "disputed" || r.cancelled ? "cancelled" : "awaiting_quotes"}`}>
+                      {r.cancelled ? JOB_STATUS_LABEL.cancelled : JOB_STATUS_LABEL[r.jobStatus as JobStatus] ?? r.jobStatus}
                     </span>
                   </td>
                   <td><span>
@@ -210,6 +213,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ w
                           {r.release.status === "paid" && r.release.paidAt ? ` ${when(r.release.paidAt)} · ${r.release.externalRef}` : ""}
                         </span>
                       </>
+                    ) : r.cancelled ? (
+                      <span className="field__helper">Cancelled. Nothing is due.</span>
                     ) : (
                       <span className="field__helper">
                         {r.jobStatus === "completed" ? "Being prepared" : "After the farmer confirms the work"}

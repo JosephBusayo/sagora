@@ -21,6 +21,8 @@ export type JobView = {
   assetNames: string[]; operatorName: string | null; atRisk: { name: string; why: string }[];
   reportedAcres: number | null; workNote: string; concern: string;
   privateCustomer: string | null; changes: string[];
+  /** Accepted but not paid: nothing can be dispatched or reported yet. */
+  awaitingPayment: boolean;
   schedule: { startDate: string; endDate: string; operatorId: string; assetIds: string[] };
   checks: { id: string; label: string; done: boolean }[];
   mobilisedAt: string | null; startedAt: string | null;
@@ -147,7 +149,7 @@ export function JobsList({ jobs, assets, operators, canEdit, initialOpen }: {
                 <td>{j.serviceLabel}</td>
                 <td>{j.district}</td>
                 <td>{j.startDate ?? "Not scheduled"}</td>
-                <td><span className={`pill pill--${PILL[j.status]}`}>{j.statusLabel}</span></td>
+                <td><span className={`pill pill--${j.awaitingPayment ? "awaiting_quotes" : PILL[j.status]}`}>{j.statusLabel}</span></td>
                 <td className="table__actions">
                   <button type="button" className="icon-button" onClick={() => setOpenId(j.id)} aria-label={`Open job ${j.reference}`}>
                     <Icon name="chevron" size={24} />
@@ -196,7 +198,7 @@ function JobModal({ job: j, canEdit, onClose, onSchedule, onReport }: {
               <h2>{j.reference}</h2>
               <p>{j.serviceLabel} job</p>
             </div>
-            <span className={`pill pill--${PILL[j.status]}`}>{j.statusLabel}</span>
+            <span className={`pill pill--${j.awaitingPayment ? "awaiting_quotes" : PILL[j.status]}`}>{j.statusLabel}</span>
           </div>
           <div className="detail-list">
             <Row icon="serviceType" label="Service type" value={j.serviceLabel} />
@@ -259,6 +261,11 @@ function JobModal({ job: j, canEdit, onClose, onSchedule, onReport }: {
           ) : null}
           {j.changes.length > 0 ? <p className="field__helper">Changes: {j.changes.join(" · ")}</p> : null}
 
+          {j.awaitingPayment ? (
+            <p className="notice notice--warn" role="status">
+              The farmer has not paid yet, so this booking is not confirmed. The equipment cannot go out, and the work cannot be reported, until it is.
+            </p>
+          ) : null}
           {j.status === "scheduled" && !j.mobilisedAt ? (
             <form action={readinessAction} className="readiness">
               <input type="hidden" name="jobId" value={j.id} />
@@ -318,7 +325,9 @@ function JobModal({ job: j, canEdit, onClose, onSchedule, onReport }: {
                   <PendingButton className="button button--ghost">Start work</PendingButton>
                 </form>
               ) : null}
-              {["scheduled", "in_progress"].includes(j.status) ? (
+              {/* R-02: a Sagora job is reported only once it is paid, dispatched and started. A
+                  private job has no farmer payment or dispatch gate. */}
+              {j.status === "in_progress" || (j.privateCustomer && j.status === "scheduled") ? (
                 <button type="button" className="button" onClick={() => onReport(j)}>Report work done</button>
               ) : null}
             </div>

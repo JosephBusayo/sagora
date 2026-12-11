@@ -28,6 +28,19 @@ import { ZONE } from "./zone";
 export type JobStatus = "unscheduled" | "scheduled" | "in_progress" | "work_reported" | "completed" | "disputed" | "cancelled";
 
 /** Specific states, never a bare "Pending" (brief rule). */
+/**
+ * True while a Sagora job has no confirmed booking: the farmer accepted but has not paid what the
+ * payment rule asks for. A private job has no farmer payment to wait for.
+ *
+ * Such a job is provisional. It holds its machines, but it is not "Scheduled", it cannot be
+ * dispatched and its work cannot be reported (R-02, 9 Dec 2026).
+ */
+const AWAITING_PAYMENT_SQL = (j = "j.") => `(${j}request_id IN (SELECT id FROM service_request WHERE private_to IS NULL)
+  AND NOT EXISTS (SELECT 1 FROM booking b WHERE b.request_id = ${j}request_id))`;
+
+export const AWAITING_PAYMENT_LABEL = "Awaiting payment";
+export const NOT_PAID_BLOCKER = "The farmer has not paid yet, so this booking is not confirmed.";
+
 export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
   unscheduled: "Not scheduled yet",
   scheduled: "Scheduled",
@@ -114,18 +127,23 @@ export type ListedJob = Job & {
   reference: string; service: string; district: string; village: string; acres: number;
   /** Set for a job the provider entered themselves: there is no farmer to confirm it. */
   privateCustomer: string | null;
+  /** Accepted but not paid: provisional, whatever its dates say. */
+  awaitingPayment: boolean;
 };
 
 export async function listJobs(businessId: string): Promise<ListedJob[]> {
-  const rows = await db.all(`SELECT j.*, r.reference, r.service, r.district, r.village, r.acres, r.private_to, r.contact_name
+  const rows = await db.all(`SELECT j.*, r.reference, r.service, r.district, r.village, r.acres, r.private_to, r.contact_name,
+         CASE WHEN ${AWAITING_PAYMENT_SQL()} THEN 1 ELSE 0 END AS awaiting_payment
        FROM job j JOIN service_request r ON r.id = j.request_id
        WHERE j.business_id=? ORDER BY COALESCE(j.start_date, '9999') ASC, j.created_at ASC`, businessId) as (Row & {
       reference: string; service: string; district: string; village: string; acres: number; private_to: string | null; contact_name: string;
+      awaiting_payment: number;
     })[];
   return Promise.all(
     rows.map(async (r) => ({
       ...(await fromRow(r)), reference: r.reference, service: r.service, district: r.district, village: r.village, acres: r.acres,
       privateCustomer: r.private_to ? r.contact_name : null,
+      awaitingPayment: Number(r.awaiting_payment) === 1 && ["unscheduled", "scheduled"].includes(r.status as string),
     })),
   );
 }
@@ -295,6 +313,9 @@ export async function dispatchBlockers(businessId: string, jobId: string): Promi
   const job = await getJob(businessId, jobId);
   if (!job) return ["That job is not yours."];
 
+  const unpaid = await db.get(`SELECT 1 FROM job j WHERE j.id=? AND ${AWAITING_PAYMENT_SQL()}`, jobId);
+  if (unpaid) out.push(NOT_PAID_BLOCKER);
+
   // Machines that cannot work today, whatever the register said when the quote went out.
   for (const risk of await atRiskAssets(businessId, job)) out.push(`${risk.name}: ${risk.why.toLowerCase()}`);
 
@@ -343,16 +364,28 @@ export async function reconfirmCapacity(businessId: string, actorId: string, job
 export async function startWork(businessId: string, actorId: string, jobId: string): Promise<boolean> {
   const now = new Date().toISOString();
   const res = await db.run(`UPDATE job SET status='in_progress', started_at=?, started_by=?, updated_at=?
-       WHERE id=? AND business_id=? AND status='scheduled' AND mobilised_at IS NOT NULL`, now, actorId, now, jobId, businessId);
+       WHERE id=? AND business_id=? AND status='scheduled' AND mobilised_at IS NOT NULL
+         AND NOT ${AWAITING_PAYMENT_SQL("")}`, now, actorId, now, jobId, businessId);
   if (res.changes) await audit(actorId, "job.started", jobId);
   return res.changes > 0;
 }
 
-/** The provider says what was done. This is a claim, not a delivery: the farmer decides that. */
+/**
+ * The provider says what was done. This is a claim, not a delivery: the farmer decides that.
+ *
+ * On a Sagora job the work has to have started, and starting needs the booking paid, the readiness
+ * checks done and the equipment on its way (R-02, 9 Dec 2026: SG-1052's completion form opened
+ * while it was unpaid and its checks were incomplete). A private job has no farmer payment and no
+ * dispatch gate, so its provider may report it straight from the schedule, as before.
+ */
 export async function reportWork(businessId: string, actorId: string, jobId: string, acres: number, note: string): Promise<boolean> {
   const now = new Date().toISOString();
   const res = await db.run(`UPDATE job SET status='work_reported', reported_acres=?, work_note=?, reported_at=?, updated_at=?
-       WHERE id=? AND business_id=? AND status IN ('scheduled','in_progress')`, acres, note, now, now, jobId, businessId);
+       WHERE id=? AND business_id=?
+         AND (
+           (status='in_progress' AND NOT ${AWAITING_PAYMENT_SQL("")})
+           OR (status IN ('scheduled','in_progress') AND request_id IN (SELECT id FROM service_request WHERE private_to IS NOT NULL))
+         )`, acres, note, now, now, jobId, businessId);
   if (!res.changes) return false;
   await audit(actorId, "job.work_reported", jobId, `${acres} acres`);
   // A private customer has no account to confirm with, so the provider's report closes it.

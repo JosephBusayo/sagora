@@ -428,7 +428,8 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
         <div className="quote-card__head">
           <div>
             <h3>The work</h3>
-            <p>{JOB_STATUS_LABEL[job.status as JobStatus]}</p>
+            {/* Accepted but unpaid is provisional on both sides (R-02). */}
+            <p>{!booking && !cancelled && ["unscheduled", "scheduled"].includes(job.status) ? "Awaiting payment" : JOB_STATUS_LABEL[job.status as JobStatus]}</p>
           </div>
           {job.startDate ? <p className="field__helper">{fmt(job.startDate)} to {fmt(job.endDate!)}</p> : null}
         </div>
@@ -490,7 +491,9 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
                 {q ? (
                   <div className="offer__price">
                     <div>
-                      <p className="offer__amount">{formatAmount(q.amountMinor)}</p>
+                      {/* The headline is what the farmer pays: the provider's price plus Sagora's fee,
+                          the same figure as the breakdown's total below (R-03, 9 Dec 2026). */}
+                      <p className="offer__amount">{formatAmount(q.amountMinor + serviceFeeOn(q.amountMinor))}</p>
                       <p>Total price for {whatWasAsked.toLowerCase()} {landSize(request.acres)}</p>
                     </div>
                   </div>
