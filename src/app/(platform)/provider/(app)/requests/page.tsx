@@ -8,7 +8,7 @@ import { FilterPill } from "@/components/app/FilterPill";
 import { DISTRICTS, SERVICES, districtLabel } from "@/lib/business";
 import { DATE_WINDOWS, STATUS_LABEL, browse, serviceLabel, type RequestStatus } from "@/lib/requests";
 import { describeOperations, operationsFor } from "@/lib/operations";
-import { QUOTE_STATUS_LABEL, RESPONSE_HOURS, activityFor, currentQuote, endDateOf, expiresAt, holdsIntact, isExpired, type QuoteStatus } from "@/lib/quotes";
+import { quoteStatusLabel, RESPONSE_HOURS, activityFor, currentQuote, endDateOf, expiresAt, holdsIntact, isExpired, type QuoteStatus } from "@/lib/quotes";
 import { kindLabel, selectableAssets } from "@/lib/equipment";
 import { listMembers } from "@/lib/team";
 import { formatAmount } from "@/lib/money";
@@ -136,7 +136,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
       return {
         version: q.version,
         status: q.status,
-        statusLabel: QUOTE_STATUS_LABEL[q.status as QuoteStatus],
+        statusLabel: quoteStatusLabel(q.status as QuoteStatus, r.status),
         amount: formatAmount(q.amountMinor),
         amountInput: (q.amountMinor / 100).toFixed(2),
         includes: q.includes,

@@ -250,5 +250,42 @@ ok("and the refusal says what the total should be",
 console.log("\nWhat the price covers is two ticks, in the farmer's words");
 ok("the quote carries them", (await quotes.currentQuote(rp.id, biz))?.includes === "Fuel");
 
+// R-01, 9 Dec 2026: withdrawing a request before accepting used to mark only the request. Its
+// quote went on waiting and its machine stayed reserved until the provider withdrew by hand.
+console.log("\nWithdrawing a request closes its quotes and frees what they held");
+const fw = await user("Farmer Withdraws");
+const rw = await request(fw, "Farmer Withdraws");
+const qw = await quotes.sendQuote(rw.id, biz, owner, kit({ amountMinor: 60000, startDate: inDays(400), daysToComplete: 3 }));
+if (!qw.ok) throw new Error(qw.reason);
+ok("the quote holds the machine to begin with", (await holds.forRequest(rw.id)).length > 0);
+ok("the farmer can withdraw before accepting", await requests.cancel(fw, rw.id));
+ok("the quote is closed, not left waiting", (await quotes.getQuote(qw.quote.id))?.status === "withdrawn");
+ok("nothing is held for the withdrawn request", (await holds.forRequest(rw.id)).length === 0);
+ok("the provider is told the farmer withdrew", quotes.quoteStatusLabel("withdrawn", "cancelled").includes("farmer withdrew"));
+const staleAccept = await quotes.acceptQuote(qw.quote.id, fw);
+ok("a stale acceptance is refused", !staleAccept.ok);
+ok("and no job is made", !(await jobs.jobForRequest(rw.id)));
+const fw2 = await user("Farmer After");
+const rw2 = await request(fw2, "Farmer After");
+const again = await quotes.sendQuote(rw2.id, biz, owner, kit({ amountMinor: 60000, startDate: inDays(400), daysToComplete: 3 }));
+ok("the same machine can be quoted for the same days straight away", again.ok);
+ok("withdrawing twice changes nothing", !(await requests.cancel(fw, rw.id)));
+ok("and does not free the later request's hold", (await holds.forRequest(rw2.id)).length > 0);
+const late = await quotes.sendQuote(rw.id, biz, owner, kit({ amountMinor: 60000, startDate: inDays(420), daysToComplete: 3 }));
+ok("no new quote can be sent on the withdrawn request", !late.ok);
+
+console.log("\nA withdrawal and an acceptance at the same moment: one of them, never both");
+const fr = await user("Farmer Races");
+const rr = await request(fr, "Farmer Races");
+const qr = await quotes.sendQuote(rr.id, biz, owner, kit({ amountMinor: 60000, startDate: inDays(440), daysToComplete: 3 }));
+if (!qr.ok) throw new Error(qr.reason);
+const [wd, ac] = await Promise.all([requests.cancel(fr, rr.id), quotes.acceptQuote(qr.quote.id, fr)]);
+ok("exactly one of them succeeds", Number(wd) + Number(ac.ok) === 1);
+const rrNow = (await requests.getById(rr.id))!;
+const jobNow = await jobs.jobForRequest(rr.id);
+ok("and the records agree with whichever won", wd
+  ? rrNow.status === "cancelled" && !jobNow && (await holds.forRequest(rr.id)).length === 0
+  : rrNow.status === "in_progress" && Boolean(jobNow));
+
 console.log(`\n${n - fails.length}/${n} checks passed.`);
 if (fails.length) process.exit(1);

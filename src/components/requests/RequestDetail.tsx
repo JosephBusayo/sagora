@@ -182,11 +182,14 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
 
   // Everyone who has answered this request, one card each: a provider who wants to visit first and
   // later quotes is one person, not two entries in two different sections.
-  const quoting = quotes.filter((q) => q.status !== "withdrawn");
+  // A withdrawn request keeps its quotes on the page, read-only and closed, so the farmer can still
+  // see what was offered (R-01). Otherwise a quote the provider withdrew is simply gone.
+  const requestClosed = request.status === "cancelled" && !agreement;
+  const quoting = quotes.filter((q) => q.status !== "withdrawn" || requestClosed);
   const responders = [...new Set([...inspections.map((i) => i.businessId), ...quoting.map((q) => q.businessId)])];
   const names = new Map(await Promise.all(responders.map(async (b) => [b, await businessName(b)] as const)));
   const visitsOpen = inspections.filter((i) => i.status === "required" || i.status === "scheduled");
-  const liveQuotes = quoting.filter((q) => q.status === "sent" && !isExpired(q));
+  const liveQuotes = requestClosed ? [] : quoting.filter((q) => q.status === "sent" && !isExpired(q));
   const open = request.status === "awaiting_quotes" || request.status === "quotes_sent";
   // Booked but not started: the farmer can still cancel, and gets back what they paid less the fee.
   const bookingCancellable = request.status === "in_progress" && (!job || (CANCELLABLE_JOB as readonly string[]).includes(job.status));
@@ -465,7 +468,9 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
     <section className="req-hub__section" id="responses" aria-labelledby="responses-title">
       <h2 className="quotes__heading" id="responses-title">People interested in your request</h2>
       {responders.length === 0 ? (
-        <EmptyState icon="quotes" title="No responses yet" body={noQuotes} />
+        requestClosed
+          ? <EmptyState icon="quotes" title="Request withdrawn" body="You withdrew this request. Providers can no longer see it or send you quotes." />
+          : <EmptyState icon="quotes" title="No responses yet" body={noQuotes} />
       ) : (
         <div className="quote-cards">
           {responders.map((businessId) => {
@@ -475,10 +480,10 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
             const expired = q ? isExpired(q) : false;
             const isAgreed = agreement?.businessId === businessId;
             const response = q
-              ? q.status === "accepted" ? "Quote accepted" : q.declinedAt ? "Quote declined" : q.status === "not_selected" ? "Not chosen" : expired ? "Quote expired" : "Quote received"
+              ? q.status === "accepted" ? "Quote accepted" : requestClosed ? "Closed" : q.declinedAt ? "Quote declined" : q.status === "not_selected" ? "Not chosen" : expired ? "Quote expired" : "Quote received"
               : visit?.status === "completed" ? "Farm visited" : visit?.status === "scheduled" ? "Visit booked" : "Inspection requested";
             const pill = q
-              ? q.status === "accepted" ? "completed" : q.status === "sent" && !expired && !q.declinedAt ? "in_progress" : "cancelled"
+              ? q.status === "accepted" ? "completed" : q.status === "sent" && !expired && !q.declinedAt && !requestClosed ? "in_progress" : "cancelled"
               : visit?.status === "scheduled" || visit?.status === "completed" ? "quotes_sent" : "awaiting_quotes";
             return (
               <article key={businessId} id={`visit-${businessId}`} className={`offer${isAgreed ? " offer--agreed" : ""}`}>
@@ -501,7 +506,7 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
 
                   {/* The farm visit, when this provider asked for one. Agreed here, on the request,
                       by suggesting a day or accepting theirs. */}
-                  {visit && visit.status !== "completed" && !agreement ? (
+                  {visit && visit.status !== "completed" && !agreement && !requestClosed ? (
                     <>
                       {visit.status === "required" ? (
                         <p className="offer__text">
@@ -566,7 +571,7 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
                           <p className="offer__text">{q.note}</p>
                         </>
                       ) : null}
-                      {q.status === "sent" ? (
+                      {q.status === "sent" && !requestClosed ? (
                         <p className={expired ? "notice notice--error" : "offer__deadline"} role={expired ? "alert" : undefined}>
                           {expired
                             ? `This quote was not answered within ${RESPONSE_HOURS} hours, so it can no longer be accepted.`
@@ -575,6 +580,8 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
                       ) : null}
                       {q.status === "accepted" ? (
                         <p className="notice notice--success">You accepted this quote (version {q.version}).</p>
+                      ) : requestClosed ? (
+                        <p className="field__helper">You withdrew this request, so this quote is closed.</p>
                       ) : q.declinedAt ? (
                         <p className="field__helper">You declined this quote.</p>
                       ) : q.status === "not_selected" ? (
@@ -598,7 +605,7 @@ export async function RequestDetail({ request, links, flags, online, noQuotes = 
                         </div>
                       )}
                     </>
-                  ) : visit && visit.status !== "required" ? (
+                  ) : visit && visit.status !== "required" && !requestClosed ? (
                     <p className="field__helper">Their price comes after the visit. We will tell you when it arrives.</p>
                   ) : null}
                 </div>

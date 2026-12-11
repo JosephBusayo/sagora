@@ -414,10 +414,31 @@ export const ownedBy = (r: { id: string; farmerId: string | null }, actor: strin
 
 /** A farmer can withdraw their own request while nobody has started work. */
 export async function cancel(farmerId: string, id: string): Promise<boolean> {
-  const res = await db.run(`UPDATE service_request SET status='cancelled', updated_at=?
-       WHERE id=? AND ${OWNED_BY()} AND status IN ('awaiting_quotes','quotes_sent')`, new Date().toISOString(), id, farmerId, farmerId);
-  if (res.changes) await audit(farmerId, "request.cancelled", id);
-  return res.changes > 0;
+  const now = new Date().toISOString();
+  // The request, its open quotes and what those quotes hold, in one step (R-01, 9 Dec 2026).
+  // Withdrawing used to mark only the request, so SG-1053's quote still waited for an answer and
+  // its harvester stayed reserved until the provider withdrew the quote by hand. Only this
+  // request's own holds are touched, and only live ones, so a second withdrawal releases nothing
+  // and a later booking's dates are never freed by it.
+  const changed = await db.tx(async (t) => {
+    const res = await t.run(`UPDATE service_request SET status='cancelled', updated_at=?
+         WHERE id=? AND ${OWNED_BY()} AND status IN ('awaiting_quotes','quotes_sent')`, now, id, farmerId, farmerId);
+    if (!res.changes) return 0;
+    await closeOpenQuotes(t, id, now, "Farmer withdrew the request");
+    return res.changes;
+  });
+  if (changed) await audit(farmerId, "request.cancelled", id);
+  return changed > 0;
+}
+
+/**
+ * Closes every quote still waiting on a request and lets go of what they hold. For a request that
+ * is being withdrawn or cancelled; call it inside that same transaction.
+ */
+export async function closeOpenQuotes(t: Queries, requestId: string, now: string, reason: string): Promise<void> {
+  await t.run(`UPDATE quote SET status='withdrawn' WHERE request_id=? AND status='sent'`, requestId);
+  await t.run(`UPDATE resource_hold SET status='released', released_at=?, release_reason=?
+       WHERE request_id=? AND status='held'`, now, reason, requestId);
 }
 
 /* ---------------------------------------------------------- assisted requests */

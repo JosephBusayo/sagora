@@ -231,10 +231,16 @@ export async function listForRequest(requestId: string): Promise<Quote[]> {
   return Promise.all(rows.map((r) => fromRow(r)));
 }
 
-export async function listForBusiness(businessId: string): Promise<(Quote & { reference: string; service: string; district: string })[]> {
-  const rows = await db.all(`SELECT q.*, r.reference, r.service, r.district FROM quote q JOIN service_request r ON r.id = q.request_id
-       WHERE q.business_id=? AND q.status <> 'superseded' ORDER BY q.created_at DESC`, businessId) as (Row & { reference: string; service: string; district: string })[];
-  return Promise.all(rows.map(async (r) => ({ ...(await fromRow(r)), reference: r.reference, service: r.service, district: r.district })));
+export async function listForBusiness(businessId: string): Promise<(Quote & { reference: string; service: string; district: string; requestStatus: string })[]> {
+  const rows = await db.all(`SELECT q.*, r.reference, r.service, r.district, r.status AS request_status FROM quote q JOIN service_request r ON r.id = q.request_id
+       WHERE q.business_id=? AND q.status <> 'superseded' ORDER BY q.created_at DESC`, businessId) as (Row & { reference: string; service: string; district: string; request_status: string })[];
+  return Promise.all(rows.map(async (r) => ({ ...(await fromRow(r)), reference: r.reference, service: r.service, district: r.district, requestStatus: r.request_status })));
+}
+
+/** What a provider is told about their quote: a quote closed because the farmer withdrew says so. */
+export function quoteStatusLabel(status: QuoteStatus, requestStatus?: string): string {
+  if (status === "withdrawn" && requestStatus === "cancelled") return "Closed: the farmer withdrew the request";
+  return QUOTE_STATUS_LABEL[status];
 }
 
 export async function getQuote(id: string): Promise<Quote | null> {
@@ -444,6 +450,9 @@ export async function withdrawQuote(requestId: string, businessId: string, actor
 
 export type AcceptResult = { ok: true } | { ok: false; reason: string };
 
+/** An acceptance refused after it had begun writing, so its transaction must roll back. */
+class AcceptRefused extends Error {}
+
 /**
  * The farmer accepts one quote. In a single transaction this freezes the accepted version into
  * an agreement, marks the other providers' quotes as not selected, and moves the request on.
@@ -489,6 +498,16 @@ export async function acceptQuote(quoteId: string, farmerId: string, onBehalf = 
       };
     }
 
+    // Claim the quote and the request before writing anything else. The checks above ran before
+    // this transaction, so a withdrawal or another acceptance may have landed since; these updates
+    // only match a quote still open on a request still open, and on Postgres the second of two
+    // racing transactions waits for the first and then matches nothing (R-01, 9 Dec 2026).
+    const claimed = await t.run("UPDATE quote SET status='accepted' WHERE id=? AND status='sent'", quote.id);
+    if (!claimed.changes) return { ok: false, reason: "That quote is no longer open." };
+    const opened = await t.run(`UPDATE service_request SET status='in_progress', updated_at=?
+         WHERE id=? AND status IN ('awaiting_quotes','quotes_sent')`, now, quote.requestId);
+    if (!opened.changes) throw new AcceptRefused("You withdrew this request.");
+
     // Sagora's 10% is added to the provider's price, never taken out of it (handover, 23 Nov 2026):
     // provider 2,000 + fee 200 = farmer 2,200. Frozen here with the rest of the agreement so a
     // later change to the fee policy cannot alter what this farmer owes.
@@ -498,9 +517,7 @@ export async function acceptQuote(quoteId: string, farmerId: string, onBehalf = 
     // pay_by is the bounded window from A07 — the machines are held until then and no longer.
     await t.run(`INSERT INTO agreement (id, request_id, quote_id, business_id, version, amount_minor, fee_minor, includes, start_date, pay_by, accepted_by, accepted_at)
        VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`, randomUUID(), quote.requestId, quote.id, quote.businessId, quote.version, quote.amountMinor, feeMinor, quote.includes, span.startDate, payBy, farmerId, now);
-    await t.run("UPDATE quote SET status='accepted' WHERE id=?", quote.id);
     await t.run("UPDATE quote SET status='not_selected' WHERE request_id=? AND id<>? AND status='sent'", quote.requestId, quote.id);
-    await t.run("UPDATE service_request SET status='in_progress', updated_at=? WHERE id=?", now, quote.requestId);
 
     // "Selecting one quote closes competing quotes for the same request and releases their holds."
     // The losing providers get their machines back the moment the farmer chooses.
@@ -530,6 +547,10 @@ export async function acceptQuote(quoteId: string, farmerId: string, onBehalf = 
       }
     }
     return { ok: true };
+  }).catch((e: unknown) => {
+    // Thrown rather than returned so the quote claimed above is rolled back with everything else.
+    if (e instanceof AcceptRefused) return { ok: false as const, reason: e.message };
+    throw e;
   });
   if (!decided.ok) return decided;
 

@@ -178,6 +178,8 @@ export async function cancelRequestAsAdmin(adminId: string, id: string): Promise
     const res = await t.run("UPDATE service_request SET status='cancelled', updated_at=? WHERE id=? AND status <> 'cancelled'", now, id);
     if (!res.changes) return 0;
     await t.run(`UPDATE job SET status='cancelled', updated_at=? WHERE request_id=? AND status IN ('unscheduled','scheduled')`, now, id);
+    // Quotes still waiting close too, so no provider is left holding a machine for it (R-01).
+    await t.run(`UPDATE quote SET status='withdrawn' WHERE request_id=? AND status='sent'`, id);
     await t.run(`UPDATE resource_hold SET status='released', released_at=?, release_reason='Request cancelled by Sagora'
          WHERE request_id=? AND status IN ('held','converted')`, now, id);
     return res.changes;

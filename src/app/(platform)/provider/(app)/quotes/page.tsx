@@ -11,7 +11,7 @@ import { Icon, ServiceIcon } from "@/components/app/Icon";
 import { SERVICES, districtLabel } from "@/lib/business";
 import { formatAmount } from "@/lib/money";
 import { serviceLabel } from "@/lib/requests";
-import { QUOTE_STATUS_LABEL, isExpired, listForBusiness } from "@/lib/quotes";
+import { isExpired, listForBusiness, quoteStatusLabel } from "@/lib/quotes";
 import { withdrawQuoteAction } from "../requests/quote-actions";
 import { ZONE } from "@/lib/zone";
 
@@ -90,7 +90,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Fil
                     <td title={`Holds until ${fmt(q.validUntil)}`}>{fmt(q.createdAt.slice(0, 10))}</td>
                     <td>
                       <span className={`pill pill--${expired ? "cancelled" : PILL[q.status]}`}>
-                        {expired ? "Expired" : QUOTE_STATUS_LABEL[q.status]}
+                        {expired && q.status === "sent" ? "Expired" : quoteStatusLabel(q.status, q.requestStatus)}
                       </span>
                     </td>
                     <td className="table__go">
